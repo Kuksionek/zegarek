@@ -1,0 +1,26 @@
+{
+  "configVersion": "v2",
+  "app": {
+    "appId": 1038419,
+    "appName": "Kurier",
+    "appType": "watchface",
+    "version": { "code": 1, "name": "1.0.0" },
+    "icon": "icon.png",
+    "vender": "Emil",
+    "description": "Tarcza kurier - pomaranczowa, animowana"
+  },
+  "permissions": [],
+  "runtime": { "apiVersion": { "compatible": "1.0.0", "target": "1.0.1", "minVersion": "1.0.0" } },
+  "targets": {
+    "gtr-3-pro": {
+      "module": { "watchface": { "path": "watchface/gtr-3-pro/index", "main": 1, "editable": 0 } },
+      "platforms": [
+        { "name": "gtr-3-pro", "deviceSource": 229 },
+        { "name": "gtr-3-prow", "deviceSource": 230 }
+      ],
+      "designWidth": 480
+    }
+  },
+  "i18n": { "en-US": { "appName": "Kurier" }, "pl-PL": { "appName": "Kurier" } },
+  "defaultLanguage": "en-US"
+}
