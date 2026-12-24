@@ -5,55 +5,87 @@ extends RefCounted
 ## Wymagana kość.
 const REQ_TEXT := {"any": "dowolna", "low": "1-3", "high": "4-6", "even": "parzysta", "odd": "nieparz.", "six": "tylko 6", "": "stały"}
 
-## fx: [działanie, mnożnik kości, dodatek]. uses: ile razy na turę. per_fight: limit na walkę.
+## Miejsca na ekwipunek (w kolejności na ekranie).
+const SLOTS := {
+	"hat": "Czapka", "jacket": "Bluza", "pants": "Spodnie", "boots": "Buty",
+	"weapon": "Broń", "amulet": "Amulet", "gadget": "Gadżet",
+	"collar": "Obroża", "vest": "Kamizelka", "package": "Paczka",
+}
+
+## Kolory ramek według rzadkości.
+const RARITY_NAMES := ["zwykła", "dobra", "rzadka"]
+
+## fx: [działanie, mnożnik kości, dodatek]. passive: działa, gdy przedmiot jest założony.
+## uses: ile razy na turę. per_fight: limit na walkę.
 const ITEMS := {
 	# broń
-	"lom": {"name": "Łom kuriera", "icon": "weapon_0", "w": 1, "h": 2, "req": "any", "fx": [["dmg", 1, 2]], "tags": ["weapon"], "rarity": 0, "pool": false},
-	"rura": {"name": "Rura z kolcami", "icon": "weapon_1", "w": 1, "h": 3, "req": "high", "fx": [["dmg", 2, 0], ["bleed", 0, 2]], "tags": ["weapon"], "rarity": 1},
-	"siekiera": {"name": "Siekiera strażacka", "icon": "weapon_2", "w": 2, "h": 2, "req": "high", "fx": [["dmg", 3, 1]], "tags": ["weapon"], "rarity": 2},
-	"tasak": {"name": "Tasak z resoru", "icon": "weapon_3", "w": 1, "h": 2, "req": "odd", "fx": [["dmg", 1, 1], ["bleed", 0, 4]], "tags": ["weapon"], "rarity": 1},
-	"proca": {"name": "Proca", "icon": "slingshot", "w": 1, "h": 1, "req": "low", "fx": [["dmg", 0, 7]], "uses": 2, "tags": ["weapon"], "rarity": 0},
-	"rewolwer": {"name": "Rewolwer", "icon": "revolver", "w": 2, "h": 1, "req": "six", "fx": [["dmg", 0, 24]], "per_fight": 2, "tags": ["weapon"], "rarity": 2, "locked": true},
-	"drut": {"name": "Drut kolczasty", "icon": "wire", "w": 2, "h": 1, "req": "even", "fx": [["bleed", 1, 1]], "tags": ["weapon"], "rarity": 1},
-	"flara": {"name": "Flara", "icon": "flare", "w": 1, "h": 1, "req": "any", "fx": [["aoe", 1, 5]], "per_fight": 1, "tags": ["tool"], "rarity": 1, "locked": true},
-	"koktajl": {"name": "Koktajl", "icon": "@bomb", "w": 1, "h": 1, "req": "any", "fx": [["aoe", 2, 10]], "consume": true, "tags": ["tool"], "rarity": 1},
-	# obrona
-	"kurtka": {"name": "Kurtka kuriera", "icon": "jacket_0", "w": 2, "h": 2, "req": "any", "fx": [["block", 1, 1]], "tags": ["armor"], "rarity": 0, "pool": false},
-	"tarcza": {"name": "Tarcza z blachy", "icon": "@guard", "w": 1, "h": 2, "req": "any", "fx": [["block", 1, 3]], "tags": ["armor"], "rarity": 0},
-	"opony": {"name": "Kamizelka z opon", "icon": "jacket_1", "w": 2, "h": 2, "req": "low", "fx": [["block", 0, 9], ["thorns", 0, 4]], "tags": ["armor"], "rarity": 1},
-	"plaszcz": {"name": "Płaszcz tramwajarza", "icon": "jacket_2", "w": 2, "h": 2, "req": "even", "fx": [["block", 1, 4], ["heal", 0, 3]], "tags": ["armor"], "rarity": 1},
-	"pancerz": {"name": "Pancerz z blachy", "icon": "jacket_3", "w": 2, "h": 2, "req": "high", "fx": [["block", 2, 4]], "tags": ["armor"], "rarity": 2},
-	# buty i narzędzia: zmieniają kości
-	"glany": {"name": "Stare glany", "icon": "boots_0", "w": 1, "h": 1, "req": "low", "fx": [["plus", 0, 3]], "tags": ["tool"], "rarity": 0},
-	"drwala": {"name": "Buty drwala", "icon": "boots_1", "w": 2, "h": 1, "req": "high", "fx": [["split", 0, 0]], "tags": ["tool"], "rarity": 1},
-	"kalosze": {"name": "Kalosze z kevlarem", "icon": "boots_2", "w": 2, "h": 1, "req": "odd", "fx": [["block", 1, 0], ["reroll", 0, 1]], "tags": ["armor"], "rarity": 1},
-	"trapery": {"name": "Trapery zwiadowcy", "icon": "boots_3", "w": 2, "h": 1, "req": "any", "fx": [["flip", 0, 0]], "tags": ["tool"], "rarity": 1},
-	"latarka": {"name": "Latarka", "icon": "flashlight", "w": 1, "h": 1, "req": "any", "fx": [["plus", 0, 1]], "uses": 2, "tags": ["tool"], "rarity": 0},
-	"termos": {"name": "Termos z kawą", "icon": "thermos", "w": 1, "h": 1, "req": "low", "fx": [["newdie", 1, 2]], "per_fight": 2, "tags": ["tool"], "rarity": 1},
-	"bandaz": {"name": "Bandaże", "icon": "@bandage", "w": 1, "h": 1, "req": "any", "fx": [["heal", 1, 2]], "per_fight": 2, "tags": ["tool"], "rarity": 0},
-	"gwizdek": {"name": "Gwizdek", "icon": "@whistle", "w": 1, "h": 1, "req": "any", "fx": [["dogdie", 1, 0]], "per_fight": 3, "tags": ["tool"], "rarity": 2, "locked": true},
-	"rekawica": {"name": "Żelazna rękawica", "icon": "@fist", "w": 1, "h": 1, "req": "low", "fx": [["dmg", 1, 3], ["block", 1, 1]], "tags": ["weapon"], "rarity": 1},
-	# stałe
-	"oselka": {"name": "Osełka", "icon": "whetstone", "w": 1, "h": 1, "req": "", "passive": {"adj_weapon": 3}, "text": "Sąsiednia broń: +3", "rarity": 1},
-	"pieczec": {"name": "Pieczęć poczty", "icon": "charm_0", "w": 1, "h": 1, "req": "", "passive": {"adj_all": 2}, "text": "Wszystko obok: +2", "rarity": 2},
-	"kiel": {"name": "Kieł sfory", "icon": "charm_1", "w": 1, "h": 1, "req": "", "passive": {"dog": 3}, "text": "Burek: +3", "rarity": 1},
-	"nakretka": {"name": "Nakrętka na sznurku", "icon": "charm_2", "w": 1, "h": 1, "req": "", "passive": {"reroll": 1}, "text": "+1 przerzut na turę", "rarity": 1},
-	"zdjecie": {"name": "Zdjęcie bez twarzy", "icon": "charm_3", "w": 1, "h": 1, "req": "", "passive": {"six_aoe": 6}, "text": "Każda użyta 6: 6 obrażeń wszystkim", "rarity": 2, "locked": true},
-	"konserwa": {"name": "Konserwa", "icon": "can", "w": 1, "h": 1, "req": "", "passive": {"after_heal": 5}, "text": "Po walce: +5 zdrowia", "rarity": 0},
+	"lom": {"name": "Łom kuriera", "slot": "weapon", "icon": "weapon_0", "req": "any", "fx": [["dmg", 1, 3]], "uses": 2, "tags": ["weapon"], "rarity": 0, "pool": false},
+	"tasak": {"name": "Tasak z resoru", "slot": "weapon", "icon": "weapon_3", "req": "odd", "fx": [["dmg", 2, 2], ["bleed", 0, 4]], "uses": 2, "tags": ["weapon"], "rarity": 1},
+	"rura": {"name": "Rura z kolcami", "slot": "weapon", "icon": "weapon_1", "req": "high", "fx": [["dmg", 2, 2], ["bleed", 0, 2]], "uses": 2, "tags": ["weapon"], "rarity": 1},
+	"drut": {"name": "Drut kolczasty", "slot": "weapon", "icon": "wire", "req": "even", "fx": [["dmg", 1, 2], ["bleed", 1, 1]], "uses": 2, "tags": ["weapon"], "rarity": 1},
+	"rekawica": {"name": "Żelazna rękawica", "slot": "weapon", "icon": "@fist", "req": "low", "fx": [["dmg", 2, 4], ["block", 1, 1]], "uses": 2, "tags": ["weapon"], "rarity": 1},
+	"siekiera": {"name": "Siekiera strażacka", "slot": "weapon", "icon": "weapon_2", "req": "high", "fx": [["dmg", 3, 2]], "uses": 2, "tags": ["weapon"], "rarity": 2},
+	"rewolwer": {"name": "Rewolwer", "slot": "weapon", "icon": "revolver", "req": "any", "fx": [["dmg", 2, 8]], "uses": 2, "tags": ["weapon"], "rarity": 2, "locked": true},
+	# bluzy
+	"kurtka": {"name": "Kurtka kuriera", "slot": "jacket", "icon": "jacket_0", "req": "any", "fx": [["block", 1, 2]], "rarity": 0, "pool": false},
+	"opony": {"name": "Bluza z opon", "slot": "jacket", "icon": "jacket_1", "req": "low", "fx": [["block", 0, 10], ["thorns", 0, 4]], "passive": {"hp": 6}, "rarity": 1},
+	"plaszcz": {"name": "Płaszcz tramwajarza", "slot": "jacket", "icon": "jacket_2", "req": "even", "fx": [["block", 1, 5], ["heal", 0, 3]], "passive": {"hp": 4}, "rarity": 1},
+	"pancerz": {"name": "Pancerz z blachy", "slot": "jacket", "icon": "jacket_3", "req": "high", "fx": [["block", 2, 5]], "passive": {"hp": 10}, "rarity": 2},
+	# czapki
+	"czapka": {"name": "Wełniana czapka", "slot": "hat", "icon": "hat_0", "req": "", "passive": {"hp": 4}, "rarity": 0},
+	"kask": {"name": "Kask górnika", "slot": "hat", "icon": "hat_1", "req": "", "passive": {"hp": 8, "turn_block": 2}, "rarity": 1},
+	"maska": {"name": "Maska gazowa", "slot": "hat", "icon": "hat_2", "req": "", "passive": {"hp": 6, "bleed_resist": 3}, "rarity": 1},
+	"pilotka": {"name": "Pilotka z goglami", "slot": "hat", "icon": "hat_3", "req": "", "passive": {"hp": 6, "reroll": 1}, "rarity": 2},
+	# spodnie
+	"bojowki": {"name": "Łatane bojówki", "slot": "pants", "icon": "pants_0", "req": "", "passive": {"hp": 6}, "rarity": 0},
+	"skorzane": {"name": "Skórzane spodnie", "slot": "pants", "icon": "pants_1", "req": "", "passive": {"hp": 8, "thorns": 3}, "rarity": 1},
+	"watowane": {"name": "Watowane portki", "slot": "pants", "icon": "pants_2", "req": "", "passive": {"hp": 16}, "rarity": 1},
+	"ochraniacze": {"name": "Spodnie z blachami", "slot": "pants", "icon": "pants_3", "req": "", "passive": {"hp": 10, "turn_block": 4}, "rarity": 2},
+	# buty: zmieniają kości
+	"glany": {"name": "Stare glany", "slot": "boots", "icon": "boots_0", "req": "low", "fx": [["plus", 0, 3]], "rarity": 0},
+	"drwala": {"name": "Buty drwala", "slot": "boots", "icon": "boots_1", "req": "high", "fx": [["split", 0, 0]], "passive": {"hp": 4}, "rarity": 1},
+	"kalosze": {"name": "Kalosze z kevlarem", "slot": "boots", "icon": "boots_2", "req": "odd", "fx": [["block", 1, 1], ["reroll", 0, 1]], "passive": {"hp": 4}, "rarity": 1},
+	"trapery": {"name": "Trapery zwiadowcy", "slot": "boots", "icon": "boots_3", "req": "any", "fx": [["flip", 0, 0]], "passive": {"hp": 6}, "rarity": 2},
+	# gadżety
+	"proca": {"name": "Proca", "slot": "gadget", "icon": "slingshot", "req": "low", "fx": [["dmg", 0, 7]], "uses": 2, "rarity": 0},
+	"bandaz": {"name": "Bandaże", "slot": "gadget", "icon": "@bandage", "req": "any", "fx": [["heal", 1, 2]], "per_fight": 3, "rarity": 0},
+	"tarcza": {"name": "Tarcza z blachy", "slot": "gadget", "icon": "@guard", "req": "any", "fx": [["block", 1, 3]], "rarity": 0},
+	"latarka": {"name": "Latarka", "slot": "gadget", "icon": "flashlight", "req": "any", "fx": [["plus", 0, 1]], "uses": 2, "rarity": 0},
+	"termos": {"name": "Termos z kawą", "slot": "gadget", "icon": "thermos", "req": "low", "fx": [["newdie", 1, 2]], "per_fight": 3, "rarity": 1},
+	"koktajl": {"name": "Koktajl", "slot": "gadget", "icon": "@bomb", "req": "any", "fx": [["aoe", 2, 10]], "consume": true, "rarity": 1},
+	"flara": {"name": "Flara", "slot": "gadget", "icon": "flare", "req": "any", "fx": [["aoe", 1, 6]], "per_fight": 2, "rarity": 1, "locked": true},
+	"gwizdek": {"name": "Gwizdek", "slot": "gadget", "icon": "@whistle", "req": "any", "fx": [["dogdie", 1, 0]], "per_fight": 3, "rarity": 2, "locked": true},
+	# amulety
+	"konserwa": {"name": "Konserwa", "slot": "amulet", "icon": "can", "req": "", "passive": {"after_heal": 5}, "rarity": 0},
+	"nakretka": {"name": "Nakrętka na sznurku", "slot": "amulet", "icon": "charm_2", "req": "", "passive": {"reroll": 1}, "rarity": 1},
+	"oselka": {"name": "Osełka", "slot": "amulet", "icon": "whetstone", "req": "", "passive": {"weapon": 4}, "rarity": 1},
+	"kiel": {"name": "Kieł sfory", "slot": "amulet", "icon": "charm_1", "req": "", "passive": {"dog": 4}, "rarity": 1},
+	"pieczec": {"name": "Pieczęć poczty", "slot": "amulet", "icon": "charm_0", "req": "", "passive": {"all": 3}, "rarity": 2},
+	"zdjecie": {"name": "Zdjęcie bez twarzy", "slot": "amulet", "icon": "charm_3", "req": "", "passive": {"six_aoe": 8}, "rarity": 2, "locked": true},
+	# Burek: obroże
+	"obroza_skora": {"name": "Skórzana obroża", "slot": "collar", "icon": "collar_0", "req": "", "passive": {"dog": 1}, "rarity": 0},
+	"kolce": {"name": "Obroża z kolcami", "slot": "collar", "icon": "collar_1", "req": "", "passive": {"dog": 4}, "rarity": 1},
+	"chusta": {"name": "Żółta chusta", "slot": "collar", "icon": "collar_2", "req": "", "passive": {"dog": 2, "after_heal": 4}, "rarity": 1},
+	"lancuch": {"name": "Łańcuch z kością", "slot": "collar", "icon": "collar_3", "req": "", "passive": {"dog": 7}, "rarity": 2},
+	# Burek: kamizelki
+	"szelki": {"name": "Stare szelki", "slot": "vest", "icon": "vest_0", "req": "", "passive": {"hp": 3}, "rarity": 0},
+	"opony_psa": {"name": "Pies w oponach", "slot": "vest", "icon": "vest_1", "req": "", "passive": {"turn_block": 3}, "rarity": 1},
+	"sakwy": {"name": "Sakwy kurierskie", "slot": "vest", "icon": "vest_2", "req": "", "passive": {"reroll": 1, "hp": 3}, "rarity": 1},
+	"blachy_psa": {"name": "Blaszany pancerz", "slot": "vest", "icon": "vest_3", "req": "", "passive": {"dog_safe": 1, "turn_block": 3}, "rarity": 2},
 	# ładunki
-	"paczka": {"name": "Tykająca paczka", "icon": "package", "w": 1, "h": 1, "req": "six", "fx": [["aoe", 0, 30], ["heal", 0, 99]], "text": "Złam pieczęć: 30 obrażeń wszystkim i pełne zdrowie. Raz na zawsze.", "rarity": 2, "pool": false, "cargo": true},
-	"leki": {"name": "Skrzynka leków", "icon": "medicine", "w": 2, "h": 2, "req": "", "text": "Ładunek. Kruchy: strata 12+ zdrowia w turze niszczy część.", "rarity": 0, "pool": false, "cargo": true},
-	"listy": {"name": "Plik listów", "icon": "letters", "w": 2, "h": 1, "req": "", "text": "Ładunek. Mały i lekki.", "rarity": 0, "pool": false, "cargo": true},
-	"czarna": {"name": "Czarna skrzynia", "icon": "crate", "w": 3, "h": 2, "req": "", "text": "Ładunek. Gorący: wrogowie mają o 15% więcej zdrowia.", "rarity": 0, "pool": false, "cargo": true},
+	"paczka": {"name": "Tykająca paczka", "slot": "package", "icon": "package", "req": "six", "fx": [["aoe", 0, 30], ["heal", 0, 99]], "text": "Złam pieczęć: 30 obrażeń wszystkim i pełne zdrowie. Raz na zawsze.", "rarity": 2, "pool": false, "cargo": true},
+	"leki": {"name": "Skrzynka leków", "icon": "medicine", "rarity": 0, "pool": false, "cargo": true},
+	"listy": {"name": "Plik listów", "icon": "letters", "rarity": 0, "pool": false, "cargo": true},
+	"czarna": {"name": "Czarna skrzynia", "icon": "crate", "rarity": 0, "pool": false, "cargo": true},
 }
 
 const PRICES := [22, 36, 55]
 
 ## Zlecenia do wyboru na poczcie.
 const CONTRACTS := {
-	"leki": {"name": "Leki dla Młynów", "item": "leki", "pay": 45, "text": "Kruche. Uważaj na mocne ciosy."},
-	"listy": {"name": "Listy zza rzeki", "item": "listy", "pay": 22, "text": "Zajmują mało miejsca."},
-	"czarna": {"name": "Czarna skrzynia", "item": "czarna", "pay": 80, "text": "Wielka i pożądana. Wrogowie silniejsi."},
+	"leki": {"name": "Leki dla Młynów", "item": "leki", "pay": 45, "text": "Kruche. Stracisz 12+ zdrowia w turze, stłuczesz część."},
+	"listy": {"name": "Listy zza rzeki", "item": "listy", "pay": 22, "text": "Zwykłe zlecenie, bez niespodzianek."},
+	"czarna": {"name": "Czarna skrzynia", "item": "czarna", "pay": 80, "text": "Wielka i pożądana. Wrogowie mają 15% więcej zdrowia."},
 }
 
 const TALISMANS := {
@@ -72,22 +104,22 @@ const TALISMANS := {
 
 ## Ruchy wrogów powtarzają się w stałym cyklu, więc można się ich nauczyć.
 const ENEMIES := {
-	"rat": {"name": "Szczur", "art": "rat", "hp": 23, "tall": 190, "moves": [
-		{"t": "atk", "n": 7}, {"t": "bleed", "n": 3}, {"t": "atk", "n": 9}, {"t": "lock", "n": 4}]},
-	"dog": {"name": "Zdziczały pies", "art": "dog", "hp": 40, "tall": 220, "moves": [
-		{"t": "atk", "n": 6, "x": 3}, {"t": "dog", "n": 9}, {"t": "atk", "n": 17}]},
-	"looter": {"name": "Szabrownik", "art": "looter", "hp": 54, "tall": 330, "moves": [
-		{"t": "atk", "n": 15}, {"t": "steal", "n": 11}, {"t": "atk", "n": 9, "block": 7}]},
-	"sniper": {"name": "Kuszniczka", "art": "sniper", "hp": 43, "tall": 330, "moves": [
-		{"t": "charge"}, {"t": "heavy", "n": 30}, {"t": "dog", "n": 11}]},
-	"chief": {"name": "Herszt", "art": "looter", "hp": 89, "tall": 370, "tint": [1.25, 0.8, 0.7], "moves": [
-		{"t": "buff", "n": 3}, {"t": "atk", "n": 17}, {"t": "lock", "n": 11}, {"t": "atk", "n": 11, "x": 2}]},
-	"brute": {"name": "Król Złomu", "art": "brute", "hp": 148, "tall": 400, "tint": [1.35, 1.3, 1.25], "moves": [
-		{"t": "block", "n": 12}, {"t": "atk", "n": 20}, {"t": "charge"}, {"t": "heavy", "n": 41}, {"t": "lock", "n": 9}]},
-	"diver": {"name": "Nurek z Metra", "art": "diver", "hp": 182, "tall": 430, "tint": [1.2, 1.2, 1.15], "moves": [
-		{"t": "atk", "n": 17}, {"t": "lock", "n": 7, "k": 2}, {"t": "summon", "n": 0}, {"t": "atk", "n": 11, "block": 10}, {"t": "charge"}, {"t": "heavy", "n": 39}]},
-	"toll": {"name": "Poborca", "art": "boss", "hp": 230, "tall": 430, "moves": [
-		{"t": "steal", "n": 19}, {"t": "atk", "n": 20}, {"t": "buff", "n": 2, "block": 12}, {"t": "atk", "n": 13, "x": 2}, {"t": "charge"}, {"t": "heavy", "n": 44}, {"t": "lock", "n": 11, "k": 2}]},
+	"rat": {"name": "Szczur", "art": "rat", "hp": 30, "tall": 190, "moves": [
+		{"t": "atk", "n": 8}, {"t": "bleed", "n": 3}, {"t": "atk", "n": 11}, {"t": "lock", "n": 5}]},
+	"dog": {"name": "Zdziczały pies", "art": "dog", "hp": 52, "tall": 220, "moves": [
+		{"t": "atk", "n": 7, "x": 3}, {"t": "dog", "n": 11}, {"t": "atk", "n": 20}]},
+	"looter": {"name": "Szabrownik", "art": "looter", "hp": 70, "tall": 330, "moves": [
+		{"t": "atk", "n": 18}, {"t": "steal", "n": 13}, {"t": "atk", "n": 11, "block": 7}]},
+	"sniper": {"name": "Kuszniczka", "art": "sniper", "hp": 56, "tall": 330, "moves": [
+		{"t": "charge"}, {"t": "heavy", "n": 36}, {"t": "dog", "n": 13}]},
+	"chief": {"name": "Herszt", "art": "looter", "hp": 116, "tall": 370, "tint": [1.25, 0.8, 0.7], "moves": [
+		{"t": "buff", "n": 3}, {"t": "atk", "n": 20}, {"t": "lock", "n": 13}, {"t": "atk", "n": 13, "x": 2}]},
+	"brute": {"name": "Król Złomu", "art": "brute", "hp": 192, "tall": 400, "tint": [1.35, 1.3, 1.25], "moves": [
+		{"t": "block", "n": 12}, {"t": "atk", "n": 24}, {"t": "charge"}, {"t": "heavy", "n": 49}, {"t": "lock", "n": 11}]},
+	"diver": {"name": "Nurek z Metra", "art": "diver", "hp": 237, "tall": 430, "tint": [1.2, 1.2, 1.15], "moves": [
+		{"t": "atk", "n": 20}, {"t": "lock", "n": 8, "k": 2}, {"t": "summon", "n": 0}, {"t": "atk", "n": 13, "block": 10}, {"t": "charge"}, {"t": "heavy", "n": 46}]},
+	"toll": {"name": "Poborca", "art": "boss", "hp": 299, "tall": 430, "moves": [
+		{"t": "steal", "n": 23}, {"t": "atk", "n": 24}, {"t": "buff", "n": 2, "block": 12}, {"t": "atk", "n": 15, "x": 2}, {"t": "charge"}, {"t": "heavy", "n": 52}, {"t": "lock", "n": 13, "k": 2}]},
 }
 
 const DISTRICTS := [
@@ -116,7 +148,7 @@ const EVENTS := {
 	"radio": {"art": "city", "text": "W kiosku trzeszczy radio. Kobiecy głos czyta liczby. Brzmi jak Twoja mentorka.", "options": [
 		{"label": "Słuchaj do końca", "do": [["upgrade"], ["ticks", 1]], "after": "Liczby to instrukcja. Ulepszasz sprzęt tak, jak uczyła."},
 		{"label": "Weź baterie (+18 żetonów)", "do": [["tokens", 18]], "after": "Głos cichnie w pół słowa."}]},
-	"rodzina": {"art": "mill", "text": "Rodzina przy drodze. Dziecko ma gorączkę. Patrzą na Twój plecak.", "options": [
+	"rodzina": {"art": "mill", "text": "Rodzina przy drodze. Dziecko ma gorączkę. Patrzą na Twoją torbę.", "options": [
 		{"label": "Oddaj część ładunku", "need": "cargo", "do": [["cargo", -1], ["maxhp", 12]], "after": "Matka szyje Ci podszewkę w kurtce. Czujesz się silniejszy."},
 		{"label": "Daj im jedzenie (-10 zdrowia)", "do": [["hp", -10], ["tokens", 25]], "after": "Głodny, ale z zapłatą w kieszeni."},
 		{"label": "Idź dalej", "do": [], "after": "Czujesz ich wzrok na plecach."}]},

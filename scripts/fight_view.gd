@@ -1,4 +1,4 @@
-## Ekran walki: scena, kości, komendy Burka i plecak.
+## Ekran walki: scena, kości, komendy Burka i założony sprzęt.
 class_name FightView
 extends VBoxContainer
 
@@ -219,7 +219,7 @@ func _bag() -> void:
 	var state := {}
 	var values := {}
 	var threatened := fight.threatened()
-	for item in run.r.bag:
+	for item in run.worn_items():
 		values[item.uid] = BagView.short_value(run, item)
 		if fight.locked(item.uid):
 			state[item.uid] = "locked"

@@ -1,7 +1,7 @@
-## Ekrany poza walką: poczta, mapa kursu, łupy, zdarzenia, obóz, handlarz i plecak.
+## Ekrany poza walką: poczta, mapa kursu, łupy, zdarzenia, obóz, handlarz i ekwipunek.
 extends Control
 
-var save_path := "user://save4.json"
+var save_path := "user://save5.json"
 var run := Run.new()
 var screen := ""
 var speed := 1.0
@@ -11,7 +11,6 @@ var shade: ColorRect
 var margin: MarginContainer
 var page: VBoxContainer
 var overlay: Control
-var picked := -1  # przedmiot zaznaczony w plecaku
 
 const NODE_LOOK := {"start": ["sign", "Start"], "fight": ["@strike", "Walka"], "elite": ["skull", "Elita"],
 	"event": ["sign", "Zdarzenie"], "camp": ["campfire", "Obóz"], "trader": ["sack", "Handlarz"],
@@ -21,6 +20,8 @@ const NODE_LOOK := {"start": ["sign", "Start"], "fight": ["@strike", "Walka"], "
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	run.load_from(save_path)
+	if not save_path.is_empty() and not FileAccess.file_exists(save_path):
+		run.load_from("user://save4.json")  # znaczki i ulepszenia ze starszej wersji
 	theme = UI.theme()
 	background = TextureRect.new()
 	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -145,7 +146,7 @@ func pause() -> void:
 
 
 func help_text() -> String:
-	return "Dotknij kości, potem przedmiotu w plecaku. Kość Burka (z łapą) daje mu rozkaz. Dotknij wroga, żeby w niego celować. Czerwone zapowiedzi to zagrożenia: zbierz osłonę, spłosz wroga (Warcz) albo zabij go wcześniej."
+	return "Dotknij kości, potem rzeczy, którą masz na sobie. Kość Burka (z łapą) daje mu rozkaz. Dotknij wroga, żeby w niego celować. Czerwone zapowiedzi to zagrożenia: zbierz osłonę, spłosz wroga (Warcz) albo zabij go wcześniej."
 
 
 func toggle_sound() -> void:
@@ -189,7 +190,7 @@ func show_help() -> void:
 	UI.label("Jak grać", 34, box, UI.GOLD)
 	UI.label("Zabierasz ładunek i idziesz przez trzy dzielnice. Zdrowie nie odnawia się samo, więc wybieraj drogę z głową. Śmierć kończy kurs, ale znaczki i listy zostają.", 22, box)
 	UI.label(help_text(), 22, box)
-	UI.label("Przedmioty zajmują miejsce. Niektóre wzmacniają sąsiadów. Tykającą paczkę możesz otworzyć tylko raz (kość 6).", 22, box)
+	UI.label("W ekwipunku dotknij miejsca (czapka, broń, obroża...), żeby zmienić rzecz i porównać statystyki. Zielony wykrzyknik: masz coś lepszego. Tykającą paczkę możesz otworzyć tylko raz (kość 6).", 22, box)
 	UI.button("Jasne", close_overlay, box).name = "resume"
 
 
@@ -204,7 +205,7 @@ func show_contracts() -> void:
 		UI.picture(Data.icon_path(item.icon), row, Vector2(150, 150))
 		var side := UI.vbox(row, 4)
 		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		for entry in [[contract.name, 28], [contract.text, 20], ["Zajmuje %d pól  •  zapłata %d znaczków" % [item.w * item.h, contract.pay], 18]]:
+		for entry in [[contract.name, 28], [contract.text, 20], ["Zapłata: %d znaczków" % contract.pay, 18]]:
 			var text := UI.label(entry[0], entry[1], side, UI.INK)
 			text.add_theme_constant_override("outline_size", 0)
 		UI.button("Biorę", start.bind(id), side, 70).name = "take_" + id
@@ -216,7 +217,7 @@ func start(contract: String) -> void:
 	run.start(contract)
 	save()
 	sfx.play("coin")
-	story(Data.DISTRICTS[0].intro + "\n\nMentorka zostawiła Ci tykającą paczkę. Jest w plecaku. Nie otwieraj jej bez potrzeby.")
+	story(Data.DISTRICTS[0].intro + "\n\nMentorka zostawiła Ci tykającą paczkę. Masz ją przy sobie. Nie otwieraj jej bez potrzeby.")
 
 
 func story(text: String) -> void:
@@ -326,7 +327,7 @@ func show_map() -> void:
 	area.draw.connect(_draw_paths.bind(area))
 	area.resized.connect(_place_nodes.bind(area))
 	var row := UI.hbox(page, 10)
-	UI.button("Plecak", show_bag, row, 90).name = "bag"
+	UI.button("Ekwipunek", show_bag, row, 90).name = "bag"
 	UI.button("Menu", pause, row, 90).name = "menu"
 
 
@@ -439,7 +440,7 @@ func show_reward() -> void:
 			_item_offer(id, "Biorę", take.bind(id), "take_" + id)
 	UI.spacer(page)
 	var row := UI.hbox(page, 10)
-	UI.button("Plecak", show_bag, row, 90).name = "bag"
+	UI.button("Ekwipunek", show_bag, row, 90).name = "bag"
 	UI.button("Dalej" if data.items.is_empty() else "Pomiń (+8 żet.)", skip_reward, row, 90,
 		data.talismans.is_empty()).name = "skip"
 
@@ -458,28 +459,40 @@ func _item_offer(id: String, verb: String, action: Callable, name_: String, enab
 	UI.picture(Data.icon_path(item.icon), row, Vector2(100, 100))
 	var side := UI.vbox(row, 2)
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var color: Color = [UI.PALE, UI.BLUE, Color("d98cff")][item.rarity]
-	UI.label(item.name, 22, side, color)
-	var text := BagView.describe(run, {"id": id, "x": -9, "y": -9, "up": 0, "uid": -1})
+	UI.label(item.name, 22, side, UI.RARITY[item.rarity].lightened(0.3))
+	var probe := {"id": id, "up": 0, "uid": -1, "on": false}
+	var text := BagView.describe(run, probe)
 	UI.label(text.trim_prefix(item.name).trim_prefix(":").strip_edges(), 17, side)
-	UI.label("Rozmiar %dx%d" % [item.w, item.h], 15, side, Color("a89f86"))
+	var current := run.worn(item.slot)
+	var better: bool = current.is_empty() or run.score(probe) > run.score(current) + 0.5
+	var verdict := "▲ lepsze" if better else ("▼ słabsze" if run.score(probe) < run.score(current) - 0.5 else "podobne")
+	UI.label("%s  •  %s" % [Data.SLOTS[item.slot], verdict], 17, side, UI.GREEN if better else Color("c9a58a"))
 	var button := UI.button(verb, action, row, 70, enabled)
 	button.name = name_
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
 	button.custom_minimum_size = Vector2(130, 70)
 
 
-func take(id: String) -> void:
-	if run.add_item(id):
-		sfx.play("coin")
-		run.r.pending.items = []
+## Po zdobyciu rzeczy: od razu pytamy, czy ją założyć.
+func offer_wear(uid: int, after: Callable) -> void:
+	var item := run.item_by_uid(uid)
+	if item.on or run.score(item) <= run.score(run.worn(run.def(item).slot)) + 0.5:
+		after.call()
+		return
+	after.call()
+	confirm("%s jest lepsze niż to, co masz na sobie.\nZałożyć teraz?" % run.def(item).name, "Zakładam", func():
+		run.equip(uid)
+		sfx.play("place")
 		save()
-		show_reward()
-	else:
-		var box := window()
-		UI.label("Nie ma miejsca na: %s (%dx%d).\nPrzełóż albo sprzedaj coś w plecaku i wybierz jeszcze raz." % [Data.ITEMS[id].name, Data.ITEMS[id].w, Data.ITEMS[id].h], 24, box)
-		UI.button("Otwórz plecak", show_bag, box).name = "bag"
-		UI.button("Wróć", close_overlay, box).name = "no"
+		after.call())
+
+
+func take(id: String) -> void:
+	var uid := run.add_item(id)
+	sfx.play("coin")
+	run.r.pending.items = []
+	save()
+	offer_wear(uid, show_reward)
 
 
 func skip_reward() -> void:
@@ -530,7 +543,7 @@ func show_camp() -> void:
 	UI.label("Ogień, puszka i chrapiący Burek. Masz czas na jedną rzecz.", 24, box)
 	UI.button("Odpocznij (+%d zdrowia)" % run.camp_heal(), rest, box, 90).name = "rest"
 	UI.button("Ulepsz przedmiot", show_upgrade, box, 90).name = "upgrade"
-	UI.button("Plecak", show_bag, box, 70).name = "bag"
+	UI.button("Ekwipunek", show_bag, box, 70).name = "bag"
 
 
 func rest() -> void:
@@ -583,7 +596,7 @@ func show_trader() -> void:
 	UI.button("Napraw ładunek  •  30", service.bind("cargo"), row, 90, run.r.tokens >= 30 and run.r.cargo_hp in [1, 2]).name = "repair"
 	UI.spacer(page)
 	var bottom := UI.hbox(page, 10)
-	UI.button("Plecak / sprzedaj", show_bag, bottom, 90).name = "bag"
+	UI.button("Ekwipunek", show_bag, bottom, 90).name = "bag"
 	UI.button("Idę dalej", leave_trader, bottom, 90).name = "go"
 
 
@@ -601,14 +614,11 @@ func buy_talisman() -> void:
 
 
 func buy(index: int) -> void:
+	var uid: int = run.r.uid
 	if run.buy_item(index):
 		sfx.play("coin")
 		save()
-		show_trader()
-	else:
-		var box := window()
-		UI.label("Nie ma miejsca w plecaku. Przełóż albo sprzedaj coś.", 24, box)
-		UI.button("Wróć", close_overlay, box).name = "no"
+		offer_wear(uid, show_trader)
 
 
 func service(kind: String) -> void:
@@ -618,72 +628,41 @@ func service(kind: String) -> void:
 		show_trader()
 
 
-# ---------- plecak ----------
+# ---------- ekwipunek ----------
 
 func show_bag() -> void:
-	picked = -1
-	_draw_bag()
+	redraw_equip()
 
 
-func _draw_bag() -> void:
-	_open("bag", "camp", 0.7)
+func redraw_equip() -> void:
+	_open("equip", "yard", 0.62)
 	page.modulate.a = 1.0
-	header()
-	UI.label("Plecak", 34, page, UI.GOLD)
-	UI.label("Dotknij przedmiotu, a potem pola, na które chcesz go przełożyć.", 19, page)
-	var bag := BagView.new(run, 672, 600)
-	bag.name = "grid"
-	bag.item_tapped.connect(pick_item)
-	bag.cell_tapped.connect(place_item)
-	page.add_child(bag)
-	var state := {}
-	var values := {}
-	for item in run.r.bag:
-		values[item.uid] = BagView.short_value(run, item)
-		if item.uid == picked:
-			state[item.uid] = "picked"
-	bag.refresh(state, values)
-	var item := run.item_by_uid(picked)
-	if not item.is_empty():
-		var box := UI.card(page)
-		UI.label(BagView.describe(run, item), 20, box)
-		if not run.def(item).get("cargo", false):
-			UI.button("Sprzedaj za %d" % run.sell_value(item), sell.bind(item.uid), box, 70).name = "sell"
-	if not run.r.talismans.is_empty():
-		var lines: Array = run.r.talismans.map(func(id): return "%s: %s" % [Data.TALISMANS[id].name, Data.TALISMANS[id].text])
-		UI.label("\n".join(lines), 17, page, UI.BLUE)
-	UI.spacer(page)
-	UI.button("Gotowe", route, page, 90).name = "done"
+	var view := EquipView.new(self)
+	view.name = "equip_view"
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(view)
 
 
-func pick_item(uid: int) -> void:
-	picked = -1 if picked == uid else uid
-	sfx.play("click")
-	_draw_bag()
-
-
-func place_item(x: int, y: int) -> void:
-	var item := run.item_by_uid(picked)
-	if item.is_empty():
-		return
-	var def: Dictionary = run.def(item)
-	# szukamy takiego ułożenia, w którym przedmiot przykrywa dotknięte pole
-	for dx in def.w:
-		for dy in def.h:
-			if run.move_item(picked, x - dx, y - dy):
-				sfx.play("place")
-				picked = -1
-				save()
-				_draw_bag()
-				return
-
-
-func sell(uid: int) -> void:
-	if run.sell(uid):
-		sfx.play("coin")
-		picked = -1
-		save()
-		_draw_bag()
+## Wysuwane od dołu okno na cały ekran (wybór rzeczy).
+func sheet() -> VBoxContainer:
+	close_overlay()
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.72)
+	add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay = dim
+	# kontener dosunięty do dołu: wysokość panelu zawsze liczy się od nowa z zawartości
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_END
+	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dim.add_child(column)
+	column.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	column.offset_left = 8
+	column.offset_right = -8
+	column.offset_bottom = -8
+	var panel := PanelContainer.new()
+	column.add_child(panel)
+	return UI.vbox(panel, 10)
 
 
 # ---------- koniec kursu ----------

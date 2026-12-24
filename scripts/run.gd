@@ -33,17 +33,17 @@ func buy_unlock(id: String) -> bool:
 func start(contract: String) -> void:
 	var max_hp := 68 + (12 if has_unlock("hp") else 0)
 	r = {"contract": contract, "district": 0, "row": 0, "col": 0, "map": [], "hp": max_hp, "max_hp": max_hp,
-		"tokens": 35 if has_unlock("tokens") else 10, "bag": [], "bag_w": 5, "bag_h": 4, "uid": 1, "talismans": [],
+		"base_hp": max_hp, "tokens": 35 if has_unlock("tokens") else 10, "bag": [], "uid": 1, "talismans": [],
 		"cargo_hp": 3, "ticks": 0, "sealed": true, "pending": {"kind": "map"}, "nodes": 0, "bosses": 0,
 		"events": [], "boon_block": 0, "curse_str": 0, "note": "", "fight": {}}
-	for entry in [["lom", 0, 0], ["kurtka", 1, 0], ["proca", 0, 2], ["glany", 1, 2], ["bandaz", 2, 2], ["paczka", 4, 0]]:
-		place_new(entry[0], entry[1], entry[2])
-	add_item(Data.CONTRACTS[contract].item)
+	for id in ["lom", "kurtka", "czapka", "bojowki", "glany", "proca", "obroza_skora", "paczka", "bandaz"]:
+		add_item(id)
+	r.hp = r.max_hp
 	meta.runs += 1
 	make_map()
 
 
-# ---------- plecak ----------
+# ---------- ekwipunek ----------
 
 func def(item: Dictionary) -> Dictionary:
 	return Data.ITEMS[item.id]
@@ -56,60 +56,65 @@ func item_by_uid(uid: int) -> Dictionary:
 	return {}
 
 
-func item_at(x: int, y: int) -> Dictionary:
+## Przedmiot założony w danym miejscu ({} gdy puste).
+func worn(slot: String) -> Dictionary:
 	for item in r.bag:
-		var d: Dictionary = def(item)
-		if x >= item.x and x < item.x + d.w and y >= item.y and y < item.y + d.h:
+		if item.on and def(item).slot == slot:
 			return item
 	return {}
 
 
-func fits(id: String, x: int, y: int, ignore := -1) -> bool:
-	var d: Dictionary = Data.ITEMS[id]
-	if x < 0 or y < 0 or x + d.w > r.bag_w or y + d.h > r.bag_h:
-		return false
-	for cx in range(x, x + d.w):
-		for cy in range(y, y + d.h):
-			var other := item_at(cx, cy)
-			if not other.is_empty() and other.uid != ignore:
-				return false
-	return true
+func worn_items() -> Array:
+	return r.bag.filter(func(i): return i.on)
 
 
-func find_spot(id: String) -> Vector2i:
-	for y in r.bag_h:
-		for x in r.bag_w:
-			if fits(id, x, y):
-				return Vector2i(x, y)
-	return Vector2i(-1, -1)
+## Rzeczy w torbie pasujące do miejsca.
+func spare(slot: String) -> Array:
+	return r.bag.filter(func(i): return not i.on and def(i).slot == slot)
 
 
-func place_new(id: String, x: int, y: int) -> void:
-	r.bag.append({"id": id, "x": x, "y": y, "up": 0, "uid": r.uid})
+## Nowa rzecz trafia do torby; do pustego miejsca zakłada się sama.
+func add_item(id: String) -> int:
+	var item := {"id": id, "up": 0, "uid": r.uid, "on": false}
 	r.uid += 1
+	var empty := worn(Data.ITEMS[id].slot).is_empty()
+	r.bag.append(item)
+	if empty:
+		equip(item.uid)
+	return item.uid
 
 
-func add_item(id: String) -> bool:
-	var spot := find_spot(id)
-	if spot.x < 0:
-		return false
-	place_new(id, spot.x, spot.y)
-	return true
-
-
-func move_item(uid: int, x: int, y: int) -> bool:
+func equip(uid: int) -> bool:
 	var item := item_by_uid(uid)
-	if item.is_empty() or not fits(item.id, x, y, uid):
+	if item.is_empty() or item.on:
 		return false
-	item.x = x
-	item.y = y
+	var old := worn(def(item).slot)
+	if not old.is_empty():
+		old.on = false
+	item.on = true
+	recalc()
 	return true
+
+
+## Maksymalne zdrowie zależy od tego, co masz na sobie. Zmiana stroju nie leczy za darmo.
+func recalc() -> void:
+	var total: int = r.base_hp + passive("hp")
+	var change: int = total - r.max_hp
+	r.max_hp = total
+	r.hp = clampi(r.hp + change, mini(1, r.hp), total)
 
 
 func remove_item(uid: int) -> void:
 	var item := item_by_uid(uid)
-	if not item.is_empty():
-		r.bag.erase(item)
+	if item.is_empty():
+		return
+	r.bag.erase(item)
+	if item.on:
+		var rest := spare(def(item).slot)
+		if not rest.is_empty():
+			rest.sort_custom(func(a, b): return score(a) > score(b))
+			equip(rest[0].uid)
+		recalc()
 
 
 func sell_value(item: Dictionary) -> int:
@@ -118,44 +123,67 @@ func sell_value(item: Dictionary) -> int:
 
 func sell(uid: int) -> bool:
 	var item := item_by_uid(uid)
-	if item.is_empty() or def(item).get("cargo", false):
+	if item.is_empty() or item.on or def(item).get("cargo", false):
 		return false
 	r.tokens += sell_value(item)
-	remove_item(uid)
+	r.bag.erase(item)
 	return true
 
 
-func neighbours(item: Dictionary) -> Array:
-	var found: Array = []
-	var d: Dictionary = def(item)
-	for other in r.bag:
-		if other.uid == item.uid:
-			continue
-		var o: Dictionary = def(other)
-		var side_x: bool = (other.x + o.w == item.x or item.x + d.w == other.x) and other.y < item.y + d.h and item.y < other.y + o.h
-		var side_y: bool = (other.y + o.h == item.y or item.y + d.h == other.y) and other.x < item.x + d.w and item.x < other.x + o.w
-		if side_x or side_y:
-			found.append(other)
-	return found
-
-
-## Premia do przedmiotu: ulepszenia i sąsiedzi w plecaku.
+## Premia do działania przedmiotu: ulepszenia i założony amulet.
 func bonus(item: Dictionary) -> int:
-	var total: int = int(item.up) * 3
-	var is_weapon: bool = "weapon" in def(item).get("tags", [])
-	for other in neighbours(item):
-		var passive: Dictionary = def(other).get("passive", {})
-		total += int(passive.get("adj_all", 0))
-		if is_weapon:
-			total += int(passive.get("adj_weapon", 0))
+	var total: int = int(item.up) * 3 + passive("all")
+	if "weapon" in def(item).get("tags", []):
+		total += passive("weapon")
 	return total
 
 
 func passive(key: String) -> int:
 	var total := 0
 	for item in r.bag:
-		total += int(def(item).get("passive", {}).get(key, 0))
+		if item.on:
+			total += int(def(item).get("passive", {}).get(key, 0))
 	return total
+
+
+## Statystyki do pokazania i porównania: nazwa -> liczba.
+func stats(item: Dictionary) -> Dictionary:
+	var d: Dictionary = def(item)
+	var out := {}
+	var values: Array = [1, 2, 3, 4, 5, 6].filter(func(v): return Fight.matches(d.get("req", ""), v))
+	var names := {"dmg": "Atak", "aoe": "Atak w tłum", "block": "Osłona", "heal": "Leczenie", "bleed": "Krwawienie", "thorns": "Kolce"}
+	for effect in d.get("fx", []):
+		if not names.has(effect[0]) or values.is_empty():
+			continue
+		var sum := 0.0
+		for v in values:
+			sum += v * effect[1] + effect[2]
+		var extra: int = 0 if effect[0] == "thorns" else bonus(item)
+		out[names[effect[0]]] = int(out.get(names[effect[0]], 0)) + roundi(sum / values.size()) + extra
+	var labels := {"hp": "Zdrowie", "turn_block": "Osłona co turę", "thorns": "Kolce", "bleed_resist": "Odporność na krew",
+		"reroll": "Przerzuty", "dog": "Siła Burka", "after_heal": "Leczenie po walce", "weapon": "Premia do broni",
+		"all": "Premia do wszystkiego", "six_aoe": "Szóstka rani wszystkich", "dog_safe": "Burka nie da się odpędzić"}
+	for key in d.get("passive", {}):
+		out[labels[key]] = int(out.get(labels[key], 0)) + int(d.passive[key])
+	return out
+
+
+## Zgrubna wartość przedmiotu, do podpowiedzi „lepszy/gorszy”.
+func score(item: Dictionary) -> float:
+	var weights := {"Atak": 2.0, "Atak w tłum": 2.5, "Osłona": 1.4, "Leczenie": 1.2, "Krwawienie": 1.5, "Kolce": 1.5,
+		"Zdrowie": 0.8, "Osłona co turę": 2.5, "Odporność na krew": 1.0, "Przerzuty": 7.0, "Siła Burka": 2.0,
+		"Leczenie po walce": 1.0, "Premia do broni": 2.5, "Premia do wszystkiego": 4.0, "Szóstka rani wszystkich": 1.2,
+		"Burka nie da się odpędzić": 5.0}
+	var total: float = def(item).rarity * 3.0 + int(item.up)
+	var own := stats(item)
+	for key in own:
+		total += own[key] * weights.get(key, 1.0)
+	return total
+
+
+func has_better(slot: String) -> bool:
+	var current := worn(slot)
+	return spare(slot).any(func(i): return current.is_empty() or score(i) > score(current) + 0.5)
 
 
 func has_talisman(id: String) -> bool:
@@ -165,8 +193,8 @@ func has_talisman(id: String) -> bool:
 func add_talisman(id: String) -> void:
 	r.talismans.append(id)
 	if id == "mleko":
-		r.max_hp += 18
-		r.hp += 18
+		r.base_hp += 18
+		recalc()
 
 
 func upgrade(uid: int) -> bool:
@@ -179,7 +207,7 @@ func upgrade(uid: int) -> bool:
 
 func can_upgrade(item: Dictionary) -> bool:
 	var d: Dictionary = def(item)
-	if d.req == "" or d.get("cargo", false) or int(item.up) >= 2:
+	if d.get("req", "") == "" or d.get("cargo", false) or int(item.up) >= 2:
 		return false
 	return d.fx.any(func(f): return f[0] in ["dmg", "aoe", "block", "heal", "bleed"])
 
@@ -340,7 +368,7 @@ func tick(amount: int) -> void:
 			r.curse_str = 2
 			r.note = "Paczka tyka głośniej. Coś Cię słyszy: następni wrogowie będą silniejsi."
 		2:
-			var items: Array = r.bag.filter(can_upgrade)
+			var items: Array = worn_items().filter(can_upgrade)
 			if not items.is_empty():
 				var item: Dictionary = items[rng.randi() % items.size()]
 				item.up += 1
@@ -391,22 +419,15 @@ func leave_reward() -> void:
 		finish(true)
 		return
 	r.district += 1
-	if r.district == 1:
-		r.bag_h = 5
-		r.note = "Znajdujesz większy plecak: dodatkowy rząd!"
-	else:
-		r.bag_w = 6
-		r.note = "Doszywasz boczne kieszenie: dodatkowa kolumna!"
+	r.base_hp += 6
+	recalc()
+	r.hp = mini(r.max_hp, r.hp + 6)
+	r.note = "Noc w bezpiecznym miejscu: +6 maks. zdrowia."
 	make_map()
 
 
 func damage_cargo(amount: int) -> void:
 	r.cargo_hp = clampi(r.cargo_hp + amount, 0, 3)
-	if r.cargo_hp == 0:
-		var id: String = Data.CONTRACTS[r.contract].item
-		for item in r.bag.duplicate():
-			if item.id == id:
-				r.bag.erase(item)
 
 
 ## Koniec kursu: znaczki, listy i podsumowanie.
@@ -452,8 +473,8 @@ func choose(index: int) -> String:
 			"hp":
 				r.hp = clampi(r.hp + effect[1], 1, r.max_hp)
 			"maxhp":
-				r.max_hp += effect[1]
-				r.hp += effect[1]
+				r.base_hp += effect[1]
+				recalc()
 			"tokens":
 				r.tokens = maxi(0, r.tokens + effect[1])
 			"letter_tokens":
@@ -470,7 +491,7 @@ func choose(index: int) -> String:
 					add_talisman(found[0])
 					lines.append("Talizman: %s (%s)" % [Data.TALISMANS[found[0]].name, Data.TALISMANS[found[0]].text])
 			"upgrade":
-				var items: Array = r.bag.filter(can_upgrade)
+				var items: Array = worn_items().filter(can_upgrade)
 				if not items.is_empty():
 					var item: Dictionary = items[rng.randi() % items.size()]
 					item.up += 1
@@ -500,10 +521,8 @@ func choose(index: int) -> String:
 
 func give_item(min_rarity: int) -> String:
 	var id: String = pick_items(1, min_rarity)[0]
-	if add_item(id):
-		return "Do plecaka: %s." % Data.ITEMS[id].name
-	r.tokens += Data.PRICES[Data.ITEMS[id].rarity]
-	return "Plecak pełny. Sprzedajesz %s za %d żetonów." % [Data.ITEMS[id].name, Data.PRICES[Data.ITEMS[id].rarity]]
+	add_item(id)
+	return "Do torby: %s." % Data.ITEMS[id].name
 
 
 func camp_heal() -> int:
@@ -525,8 +544,9 @@ func camp_upgrade(uid: int) -> bool:
 func buy_item(index: int) -> bool:
 	var id: String = r.pending.items[index]
 	var price: int = Data.PRICES[Data.ITEMS[id].rarity]
-	if r.tokens < price or not add_item(id):
+	if r.tokens < price:
 		return false
+	add_item(id)
 	r.tokens -= price
 	r.pending.items.remove_at(index)
 	return true
@@ -569,6 +589,8 @@ func load_from(path: String) -> void:
 	if not data is Dictionary:
 		return
 	r = _whole(data.get("run", {}))
+	if r.has("bag_w"):
+		r = {}  # kurs ze starego plecaka w kratkę nie pasuje do slotów
 	meta.merge(_whole(data.get("meta", {})), true)
 
 

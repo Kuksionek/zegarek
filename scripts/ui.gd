@@ -8,6 +8,7 @@ const RED := Color("e0705c")
 const GREEN := Color("9ccf6a")
 const BLUE := Color("8fc3e0")
 const INK := Color("2b2014")
+const RARITY := [Color("8a8a78"), Color("84a45a"), Color("e0ac4a")]
 
 
 ## Ramka z tekstury: rogi zostają, środek się rozciąga.
@@ -145,3 +146,25 @@ static func spacer(parent: Node) -> Control:
 	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(space)
 	return space
+
+
+## Miękka plama światła (albo cienia) pod postacią i przedmiotami.
+static func glow(parent: Node, rect: Rect2, color: Color, alpha := 0.5) -> TextureRect:
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(color, alpha))
+	gradient.set_color(1, Color(color, 0.0))
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.0, 0.5)
+	texture.width = 128
+	texture.height = 128
+	var node := TextureRect.new()
+	node.texture = texture
+	node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	node.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	node.position = rect.position
+	node.size = rect.size
+	parent.add_child(node)
+	return node

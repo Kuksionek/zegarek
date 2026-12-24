@@ -144,7 +144,7 @@ func can_use(die: int, uid: int) -> bool:
 	if item.is_empty() or locked(uid) or uses_left(item) <= 0:
 		return false
 	var def: Dictionary = run.def(item)
-	if def.req == "" or (item.id == "paczka" and not run.r.sealed):
+	if not item.on or def.req == "" or (item.id == "paczka" and not run.r.sealed):
 		return false
 	return matches(def.req, d.v)
 
@@ -180,6 +180,7 @@ func undo() -> bool:
 	var past: Dictionary = history.pop_back()
 	run.r.hp = past._hp
 	run.r.bag = past._bag
+	run.recalc()
 	run.r.sealed = past._sealed
 	for key in ["_hp", "_bag", "_sealed"]:
 		past.erase(key)
@@ -343,11 +344,12 @@ func _add_die(value: int, is_dog: bool) -> void:
 func _new_turn(first := false) -> void:
 	s.turn += 1
 	s.uses = {}
-	s.thorns = 0
+	s.thorns = run.passive("thorns")
 	s.weapon_used = false
 	history.clear()
 	if not first:
 		s.block = int(s.block / 2.0) if run.has_talisman("szew") else 0
+	s.block += run.passive("turn_block")
 	for enemy in s.enemies:
 		enemy.took = 0
 		enemy.weak = false
@@ -400,7 +402,7 @@ func end_turn() -> Array:
 				for n in m.get("x", 1):
 					lost += _strike(events, i, hit)
 				if m.t == "dog":
-					s.dog_tired = true
+					s.dog_tired = run.passive("dog_safe") == 0
 				if m.t == "lock":
 					for uid in enemy.locks:
 						s.locked.append(uid)
@@ -408,7 +410,7 @@ func end_turn() -> Array:
 				enemy.block += m.n
 				events.append({"type": "block", "on": i, "text": "Osłona %d" % m.n})
 			"bleed":
-				s.bleed += m.n
+				s.bleed += maxi(0, m.n - run.passive("bleed_resist"))
 				events.append({"type": "text", "on": "hero", "text": "Krwawienie!"})
 			"buff":
 				enemy.str += m.n
@@ -480,7 +482,7 @@ func _plan_locks() -> void:
 		var m := move(enemy)
 		if enemy.hp <= 0 or m.t != "lock":
 			continue
-		var items: Array = run.r.bag.filter(func(i): return run.def(i).req != "" and i.id != "paczka")
+		var items: Array = run.worn_items().filter(func(i): return run.def(i).req != "" and i.id != "paczka")
 		for n in m.get("k", 1):
 			if not items.is_empty():
 				var item: Dictionary = items[run.rng.randi() % items.size()]

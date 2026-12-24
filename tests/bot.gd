@@ -47,7 +47,7 @@ static func turn(run: Run, fight: Fight) -> void:
 							best = value
 							move = ["dog", die, action, t]
 						fight.undo()
-			for item in run.r.bag.duplicate():
+			for item in run.worn_items():
 				if item.id == "paczka" and run.r.hp > run.r.max_hp * 0.3:
 					continue
 				if fight.can_use(die, item.uid):
@@ -69,7 +69,10 @@ static func turn(run: Run, fight: Fight) -> void:
 
 
 static func take(run: Run, id: String) -> bool:
-	return run.add_item(id)
+	var item := run.item_by_uid(run.add_item(id))
+	if not item.on and run.score(item) > run.score(run.worn(run.def(item).slot)) + 0.5:
+		run.equip(item.uid)
+	return true
 
 
 ## Gra cały kurs. Zwraca statystyki.
@@ -127,7 +130,7 @@ static func play(run: Run, contract: String, log_: Dictionary) -> bool:
 						enabled.append(i)
 				run.choose(enabled[run.rng.randi() % enabled.size()])
 			"camp":
-				var items: Array = run.r.bag.filter(run.can_upgrade)
+				var items: Array = run.worn_items().filter(run.can_upgrade)
 				if run.r.hp > run.r.max_hp * 0.7 and not items.is_empty():
 					run.camp_upgrade(items[run.rng.randi() % items.size()].uid)
 				else:
@@ -137,6 +140,10 @@ static func play(run: Run, contract: String, log_: Dictionary) -> bool:
 				if run.r.hp < run.r.max_hp * 0.6:
 					run.buy_service("heal")
 				for i in range(run.r.pending.items.size() - 1, -1, -1):
-					run.buy_item(i)
+					var uid: int = run.r.uid
+					if run.buy_item(i):
+						var item := run.item_by_uid(uid)
+						if not item.on and run.score(item) > run.score(run.worn(run.def(item).slot)) + 0.5:
+							run.equip(uid)
 				run.r.pending = {"kind": "map"}
 	return run.r.pending.get("won", false)

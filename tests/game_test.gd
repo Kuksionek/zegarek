@@ -19,12 +19,22 @@ func _rules() -> void:
 	var run := Run.new()
 	run.rng.seed = 3
 	run.start("leki")
-	check(run.r.bag.size() == 7, "startowy plecak z ładunkiem i paczką")
-	var overlap := false
-	for item in run.r.bag:
-		var def: Dictionary = run.def(item)
-		overlap = overlap or not run.fits(item.id, item.x, item.y, item.uid) or item.x + def.w > run.r.bag_w
-	check(not overlap, "przedmioty się nie nakładają")
+	check(run.r.bag.size() == 9 and run.worn_items().size() == 8 and not run.worn("package").is_empty(), "startowy strój, paczka i zapas w torbie")
+	check(run.r.max_hp == 78 and run.r.hp == 78, "zdrowie liczy się ze stroju")
+	var bandage: Dictionary = run.spare("gadget")[0]
+	var sling: int = run.worn("gadget").uid
+	check(run.equip(bandage.uid) and run.worn("gadget").id == "bandaz" and run.spare("gadget").size() == 1, "zmiana gadżetu")
+	run.equip(sling)
+	var padded := run.add_item("watowane")
+	check(run.has_better("pants"), "podpowiedź o lepszych spodniach")
+	run.equip(padded)
+	check(run.r.max_hp == 88 and run.r.hp == 88, "lepsze spodnie dają zdrowie")
+	run.r.hp = 40
+	run.equip(run.spare("pants")[0].uid)
+	run.equip(padded)
+	check(run.r.hp <= 40, "przebieranie nie leczy za darmo")
+	run.r.hp = run.r.max_hp
+	check(not run.sell(padded), "nie można sprzedać założonej rzeczy")
 	check(run.r.map.size() == Run.ROWS and run.r.map[Run.ROWS - 1][0].type == "boss", "mapa kończy się bossem")
 	for row in range(1, Run.ROWS):
 		for c in run.r.map[row].size():
@@ -35,9 +45,9 @@ func _rules() -> void:
 	check(run.r.pending.kind == "fight", "wejście w walkę")
 	var fight := Fight.new(run)
 	fight.s.dice = [{"v": 2, "dog": false, "used": false}, {"v": 5, "dog": true, "used": false}]
-	var lom: int = run.r.bag[0].uid
-	var proca: int = run.r.bag[2].uid
-	var glany: int = run.r.bag[3].uid
+	var lom: int = run.worn("weapon").uid
+	var proca: int = run.worn("gadget").uid
+	var glany: int = run.worn("boots").uid
 	check(fight.can_use(0, proca) and not fight.can_use(1, proca), "proca przyjmuje małe kości, nie kość Burka")
 	var before: int = fight.s.enemies[0].hp
 	fight.use(0, lom, 0)
@@ -51,7 +61,7 @@ func _rules() -> void:
 	run.save(path)
 	var loaded := Run.new()
 	loaded.load_from(path)
-	check(loaded.r.pending.kind == "fight" and loaded.r.fight.dice.size() == 3 and loaded.r.bag.size() == 7
+	check(loaded.r.pending.kind == "fight" and loaded.r.fight.dice.size() == 3 and loaded.r.bag.size() == 10
 		and loaded.r.hp == run.r.hp, "zapis w środku walki")
 
 	var wins := 0
@@ -78,11 +88,15 @@ func _run() -> void:
 	await _tap("go")
 	check(main.screen == "map", "dotyk: start kursu")
 	await _tap("bag")
-	check(main.screen == "bag", "dotyk: plecak")
-	var bandage: Dictionary = main.run.r.bag[4]
-	await _tap("item%d" % bandage.uid)
-	await _tap("cell4_3")
-	check(main.run.item_at(4, 3).get("id", "") == "bandaz", "dotyk: przełożenie przedmiotu")
+	check(main.screen == "equip", "dotyk: ekwipunek")
+	await _tap("slot_gadget")
+	check(main.overlay != null, "dotyk: wybór gadżetu z porównaniem")
+	await _tap("equip")
+	check(main.run.worn("gadget").id == "bandaz" and main.overlay == null, "dotyk: założenie")
+	await _tap("slot_gadget")
+	await _tap("equip")
+	await _tap("slot_hat")
+	await _tap("close")
 	await _tap("done")
 	main.run.rng.seed = 11
 	await _tap("node1_%d" % main.run.node().links[0])
@@ -109,8 +123,10 @@ func _run() -> void:
 				var data: Dictionary = main.run.r.pending
 				if not data.talismans.is_empty():
 					await _tap("talisman_" + data.talismans[0])
-				elif not data.items.is_empty() and main.run.find_spot(data.items[0]).x >= 0:
+				elif not data.items.is_empty():
 					await _tap("take_" + data.items[0])
+					if main.overlay != null:
+						await _tap("yes")
 				else:
 					await _tap("skip")
 			"story", "result":
@@ -181,7 +197,7 @@ func _fight_by_touch() -> void:
 			if state.dice[die].dog:
 				await _tap("dog_bite")
 			else:
-				for item in main.run.r.bag:
+				for item in main.run.worn_items():
 					if item.id != "paczka" and view.fight.can_use(die, item.uid):
 						await _tap("item%d" % item.uid)
 						break
