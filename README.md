@@ -3,7 +3,7 @@
 Mroczne postapokaliptyczne RPG 2D na Androida (Godot 4.4). Zlecenia na czas, automatyczne walki,
 ekwipunek, warsztat, arena i Złomowisko z kolejnymi piętrami. Gra zapisuje postęp.
 
-Ilustracje w `art/` wygenerowano AI (Figma).
+Ilustracje w `art/` wygenerowano AI (Figma). Czcionka: DejaVu Serif Bold (licencja DejaVu).
 
 ## APK
 GitHub → Actions → „APK na Androida” → ostatni udany bieg → Artifacts → `ostatni-kurier-apk`.

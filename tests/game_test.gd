@@ -60,13 +60,16 @@ func _run() -> void:
 	await _frames(40)
 	await _tap("Dalej")
 	check(main.screen == "hub", "powrót na pocztę")
+	main.game.backpack = [main.game.make_item()]
 	await _tap("Bohater")
 	check(main.screen == "hero", "dotyk: bohater")
-	await _tap("Wróć")
+	await _tap("plecak0")
+	await _tap("Załóż")
+	check(main.game.equipment.size() == 1 and main.game.backpack.is_empty(), "dotyk: założenie przedmiotu")
 	await _tap("Warsztat")
 	check(main.screen == "shop", "dotyk: warsztat")
-	await _tap("Wróć")
-	check(main.screen == "hub", "dotyk: powrót z warsztatu")
+	await _tap("Poczta")
+	check(main.screen == "hub", "dotyk: powrót na pocztę z menu")
 	await _tap("Złomowisko")
 	check(main.screen == "battle", "dotyk: złomowisko")
 	quit(1 if failed else 0)
@@ -78,7 +81,7 @@ func _frames(count: int) -> void:
 
 
 func _find(node: Node, text: String) -> Button:
-	if node is Button and node.text.begins_with(text):
+	if node is Button and (node.text.begins_with(text) or node.name == text):
 		return node
 	for child in node.get_children():
 		var found := _find(child, text)
