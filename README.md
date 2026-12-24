@@ -11,3 +11,6 @@ GitHub → Actions → „APK na Androida” → ostatni udany bieg → Artifact
 ## Inne gałęzie
 - `wersja-3d`: wcześniejszy prototyp 3D
 - `backup-tarcza-zegarka`: poprzednia zawartość repozytorium
+
+## Wersja 0.7
+Rozdział 1: mapa miasta, wydarzenia z wyborami, walka turowa i talenty. Zapis w `save3.json`.

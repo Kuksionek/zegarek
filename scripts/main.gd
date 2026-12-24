@@ -1,19 +1,19 @@
-## Interfejs: poczta, zlecenia, walka, bohater, warsztat i arena.
+## Interfejs: mapa, wydarzenia, walka turowa, bohater, talenty i warsztat.
 extends Control
 
 const GOLD := Color("d9b45a")
 const PANEL := Color(0.07, 0.08, 0.07, 0.9)
 
-var save_path := "user://save2d.json"
+var save_path := "user://save3.json"
 var game := Game.new()
 var screen := ""
 var battle_speed := 1.0
 var background: TextureRect
 var shade: ColorRect
 var page: VBoxContainer
-var _travel_bar: ProgressBar
-var _travel_label: Label
-var _skip := false
+var combat: Combat
+var target := 0
+var busy := false
 var _popup: Control
 
 
@@ -37,26 +37,12 @@ func _ready() -> void:
 	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margin.add_child(page)
-	if game.active.is_empty():
-		show_hub()
-	else:
-		show_travel()
+	show_map()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
 		game.save(save_path)
-
-
-func _process(_delta: float) -> void:
-	if screen != "travel":
-		return
-	var left := game.seconds_left(Time.get_unix_time_from_system())
-	var all := float(game.active.seconds)
-	_travel_bar.value = (all - left) / all * 100.0
-	_travel_label.text = "Do celu: %d s" % ceili(left)
-	if left <= 0.0:
-		fight_quest()
 
 
 # ---------- wygląd ----------
@@ -240,13 +226,13 @@ func _nav(active: String) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 4)
 	page.add_child(row)
-	var tabs := [["hub", "Poczta", "res://art/items/charm_0.png", show_hub],
-		["quests", "Zlecenia", "res://art/items/charm_3.png", show_quests],
+	var tabs := [["map", "Mapa", "res://art/items/charm_0.png", show_map],
 		["hero", "Bohater", "res://art/icon.png", show_hero],
-		["shop", "Warsztat", "res://art/items/weapon_2.png", show_shop],
-		["arena", "Arena", "res://art/items/weapon_1.png", fight_arena]]
+		["talents", "Talenty (%d)" % game.skill_points if game.skill_points > 0 else "Talenty", "res://art/skills/fist.png", show_talents],
+		["shop", "Warsztat", "res://art/items/weapon_2.png", show_shop]]
 	for tab in tabs:
 		var button := _button(tab[1], tab[3], true, row, 112)
+		button.name = "nav_" + tab[0]
 		button.icon = load(tab[2])
 		button.expand_icon = true
 		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -288,165 +274,300 @@ func _show_item(item: Dictionary, index: int) -> void:
 	_button("Zamknij", _close_popup, true, column)
 
 
-# ---------- ekrany ----------
+# ---------- mapa ----------
 
-func show_hub() -> void:
-	_open("hub", "post", 0.0)
+func show_map() -> void:
+	_open("map", "city", 0.8)
 	_header()
-	_label("OSTATNI KURIER", 46, null, GOLD)
-	_spacer()
-	var yard := _button("Złomowisko  •  piętro %d" % game.floor_no, fight_floor, true, null, 130)
-	yard.icon = load("res://art/brute.png")
-	yard.expand_icon = true
-	_button("Tablica zleceń", show_quests, true, null, 100)
-	_nav("hub")
+	_label(Story.goal(game), 22, null, GOLD)
+	var area := Control.new()
+	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	page.add_child(area)
+	var map := _icon("res://art/map.jpg", 0)
+	map.stretch_mode = TextureRect.STRETCH_SCALE
+	area.add_child(map)
+	var spots := {}
+	for id in Story.PLACES:
+		var here: bool = id == game.location
+		var open_way := Story.can_go(game, id)
+		var spot := _button(Story.PLACES[id].name, travel.bind(id), here or open_way, area, 58)
+		spot.name = "place_" + id
+		spot.add_theme_font_size_override("font_size", 20)
+		if here:
+			spot.add_theme_stylebox_override("normal", _frame("paper", 14, 8))
+			spot.add_theme_color_override("font_color", Color("ffd978"))
+		spots[id] = spot
+	var marker := _icon("res://art/courier.png", 0)
+	area.add_child(marker)
+	var place_all := func():
+		var scale_ := minf(area.size.x / 1024.0, area.size.y / 1536.0)
+		map.size = Vector2(1024, 1536) * scale_
+		map.position = (area.size - map.size) / 2.0
+		for id in spots:
+			var at: Vector2 = map.position + Story.PLACES[id].pos * map.size
+			spots[id].size = Vector2(160, 58)
+			spots[id].position = at - Vector2(80, 0)
+		marker.size = Vector2(90, 130)
+		marker.position = map.position + Story.PLACES[game.location].pos * map.size - Vector2(45, 126)
+	area.resized.connect(place_all)
+	area.set_meta("marker", marker)
+	area.set_meta("map", map)
+	area.name = "area"
+	_nav("map")
 
 
-func show_quests() -> void:
-	_open("quests", "post", 0.6)
+func travel(id: String) -> void:
+	if busy:
+		return
+	if id != game.location:
+		if not Story.can_go(game, id):
+			return
+		busy = true
+		var area := page.find_child("area", false, false)
+		var marker: Control = area.get_meta("marker")
+		var map: Control = area.get_meta("map")
+		var tween := create_tween()
+		tween.tween_property(marker, "position",
+			map.position + Story.PLACES[id].pos * map.size - Vector2(45, 126), 0.8 / battle_speed)
+		await tween.finished
+		busy = false
+		game.location = id
+		game.save(save_path)
+	show_event()
+
+
+# ---------- wydarzenia ----------
+
+func show_event(result := "") -> void:
+	var event := Story.event(game)
+	_open("event", event.art, 0.15)
 	_header()
-	_label("Tablica zleceń", 38, null, GOLD)
-	var ink := Color("2b2014")
-	for i in game.quests.size():
-		var quest: Dictionary = game.quests[i]
-		var panel := PanelContainer.new()
-		panel.add_theme_stylebox_override("panel", _frame("paper", 18, 18))
-		page.add_child(panel)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 14)
-		panel.add_child(row)
-		row.add_child(_icon("res://art/%s.png" % quest.enemy, 170))
-		var column := VBoxContainer.new()
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(column)
-		var texts := [_label(quest.title, 28, column, ink),
-			_label("Ryzyko: %s, %d s" % [quest.risk.to_lower(), quest.seconds], 20, column, ink),
-			_label("%d żetonów, %d PD" % [quest.tokens, quest.xp], 22, column, ink)]
-		for text in texts:
-			text.add_theme_constant_override("outline_size", 0)
-		_button("Wyruszam", start_quest.bind(i), true, column, 68)
+	_label(event.title, 44, null, GOLD)
 	_spacer()
-	_nav("quests")
-
-
-func start_quest(index: int) -> void:
-	game.start_quest(index, Time.get_unix_time_from_system())
-	game.save(save_path)
-	show_travel()
-
-
-func show_travel() -> void:
-	_open("travel", str(game.active.scene), 0.2)
-	_header()
-	_label(str(game.active.title), 40, null, GOLD)
-	_spacer()
-	var walkers := HBoxContainer.new()
-	walkers.alignment = BoxContainer.ALIGNMENT_CENTER
-	page.add_child(walkers)
-	for entry in [["courier", Vector2(300, 420)], ["burek", Vector2(220, 260)]]:
-		var picture := _picture(entry[0])
-		picture.custom_minimum_size = entry[1]
-		picture.size_flags_vertical = Control.SIZE_SHRINK_END
-		walkers.add_child(picture)
 	var card := _card()
-	_travel_label = _label("", 30, card)
-	_travel_bar = _bar(0, 100, GOLD, card)
+	_label(result if not result.is_empty() else event.text, 26, card)
+	if result.is_empty():
+		for choice in event.choices:
+			var button := _button(choice.label, choose.bind(choice.id), choice.enabled, card, 78)
+			button.name = "choice_" + choice.id
+	var back := _button("Na mapę" if result.is_empty() else "Dalej", show_map, true, card, 78)
+	back.name = "back"
 
 
-func fight_quest() -> void:
-	var enemy := game.make_enemy(str(game.active.enemy), game.level, float(game.active.power))
-	battle(enemy, str(game.active.scene), game.finish_quest)
-
-
-func fight_arena() -> void:
-	var enemy := game.make_enemy("looter", game.level, game.rng.randf_range(0.85, 1.2))
-	enemy.name = ["Szczur", "Ruda Zośka", "Gwóźdź", "Niemy Tadek", "Sowa"][game.rng.randi() % 5]
-	battle(enemy, "city", game.finish_arena)
-
-
-func fight_floor() -> void:
-	var enemy := game.make_enemy("brute", game.floor_no * 2, 0.9)
-	battle(enemy, "yard", game.finish_floor)
-
-
-func battle(enemy: Dictionary, art: String, finish: Callable) -> void:
-	_open("battle", art, 0.05)
-	_skip = false
-	var result := game.simulate(enemy)
-	# wynik zapisujemy od razu, żeby zamknięcie aplikacji nie cofnęło walki
-	var summary: String = finish.call(result.won)
+func choose(id: String) -> void:
+	var outcome := Story.choose(game, id)
+	if outcome.has("fight"):
+		start_fight(outcome.fight, outcome.get("weakened", false))
+		return
 	game.save(save_path)
+	show_event(outcome.text)
 
-	var top := HBoxContainer.new()
-	top.add_theme_constant_override("separation", 20)
-	page.add_child(top)
-	var bars := []
-	for side in [["Kurier", game.max_hp(), Color("7c9a4e")], ["%s (%d)" % [enemy.name, enemy.level], enemy.hp, Color("a8453a")]]:
-		var column := VBoxContainer.new()
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		top.add_child(column)
-		_label(side[0], 24, column)
-		bars.append(_bar(side[1], side[1], side[2], column))
 
+# ---------- walka ----------
+
+func start_fight(kinds: Array, weakened := false) -> void:
+	combat = Combat.new(game, kinds, weakened)
+	target = 0
+	busy = false
+	show_combat()
+
+
+func show_combat() -> void:
+	_open("combat", Story.PLACES[game.location].art, 0.1)
 	_spacer()
 	var stage := Control.new()
-	stage.custom_minimum_size = Vector2(0, 620)
+	stage.name = "stage"
+	stage.custom_minimum_size = Vector2(0, 660)
 	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_child(stage)
 	var width := size.x - 48.0
 	var actors := {}
-	for spec in [["hero", "courier", 0.0, 0.52, 480.0], ["burek", "burek", 0.16, 0.3, 230.0],
-			["enemy", str(enemy.kind), 0.45, 0.55, 520.0 if enemy.kind == "brute" else 440.0]]:
-		if enemy.kind == "dog" and spec[0] == "enemy":
-			spec[4] = 320.0
+	for spec in [["hero", "courier", Vector2(0.0, 190), Vector2(0.4, 420)], ["burek", "burek", Vector2(0.14, 440), Vector2(0.26, 200)]]:
 		var picture := _picture(spec[1])
-		picture.size = Vector2(width * spec[3], spec[4])
-		picture.position = Vector2(width * spec[2], 600.0 - spec[4])
+		picture.position = Vector2(width * spec[2].x, spec[2].y)
+		picture.size = Vector2(width * spec[3].x, spec[3].y)
 		stage.add_child(picture)
-		if enemy.kind == "brute" and spec[0] == "enemy":
-			picture.self_modulate = Color(1.45, 1.4, 1.35)
 		actors[spec[0]] = picture
+	var count := combat.enemies.size()
+	var slot_width := width * 0.57 / count
+	if combat.first_alive() >= 0 and combat.enemies[target].hp <= 0:
+		target = combat.first_alive()
+	for i in count:
+		var enemy: Dictionary = combat.enemies[i]
+		var tall: float = {"boss": 450.0, "brute": 440.0, "rat": 220.0, "dog": 240.0}.get(enemy.kind, 370.0)
+		var box := Control.new()
+		box.position = Vector2(width * 0.43 + slot_width * i, 610 - tall)
+		box.size = Vector2(slot_width, tall)
+		stage.add_child(box)
+		var picture := _picture(enemy.kind)
+		picture.size = box.size
+		if enemy.kind in ["rat", "dog"]:
+			# zwierzęta są szerokie: większy obraz, co drugie stoi głębiej
+			picture.size = Vector2(maxf(slot_width, 250.0 if enemy.kind == "rat" else 270.0), tall)
+			picture.position = Vector2((slot_width - picture.size.x) / 2.0, -70.0 * (i % 2))
+		box.add_child(picture)
+		actors[i] = box
+		if enemy.hp <= 0:
+			box.modulate = Color(0.3, 0.3, 0.3, 0.45)
+			continue
+		var touch := Button.new()
+		touch.name = "enemy%d" % i
+		touch.flat = true
+		touch.focus_mode = Control.FOCUS_NONE
+		for state in ["normal", "hover", "pressed"]:
+			touch.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+		touch.size = box.size
+		touch.pressed.connect(pick.bind(i), CONNECT_DEFERRED)
+		box.add_child(touch)
+		var info := VBoxContainer.new()
+		info.add_theme_constant_override("separation", 2)
+		info.size = Vector2(slot_width, 100)
+		info.position = Vector2(0, -108)
+		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(info)
+		var intent: String = {"attack": "Atakuje", "heavy": "MOCNY CIOS!", "aim": "Celuje", "shot": "STRZELA!"}[enemy.intent]
+		var warn: bool = enemy.intent in ["heavy", "shot"]
+		_label("Ogłuszony" if enemy.stun else intent, 22, info, Color("ff7a55") if warn else Color("d8d0bc"))
+		_label(("> %s <" if i == target else "%s") % enemy.name, 20, info, GOLD if i == target else Color("efe2c0"))
+		_bar(enemy.hp, enemy.max, Color("a8453a"), info)
 
-	var skip := _button("Pomiń", func(): _skip = true)
-	for event in result.events:
-		if _skip or screen != "battle":
-			break
-		await _play(event, actors, bars, stage)
-	if screen != "battle":
+	var status := _card()
+	var hp_text := _label("Kurier  %d / %d" % [game.hp, game.max_hp()], 24, status)
+	hp_text.name = "hp"
+	_bar(game.hp, game.max_hp(), Color("7c9a4e"), status)
+
+	if combat.over():
 		return
-	# po pominięciu paski pokazują stan końcowy
-	for event in result.events:
-		bars[0 if event.who == "enemy" else 1].value = event.hp
-	actors["enemy" if result.won else "hero"].modulate = Color(0.35, 0.3, 0.3, 0.7)
-	page.remove_child(skip)
-	skip.queue_free()
-	var card := _card()
-	_label("ZWYCIĘSTWO" if result.won else "PORAŻKA", 40, card, GOLD if result.won else Color("d0645a"))
-	_label(summary, 26, card)
-	_button("Dalej", show_hub, true, card)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	page.add_child(grid)
+	for skill in combat.available():
+		var label: String = Combat.SKILLS[skill].name
+		if skill == "bandage":
+			label = "Opatrunek x%d" % game.bandages
+		elif skill == "bomb":
+			label = "Koktajl x%d" % game.bombs
+		var wait := int(combat.cooldowns.get(skill, 0))
+		if wait > 0:
+			label = "Za %d tur" % wait if wait > 1 else "Za 1 turę"
+		var button := _button(label, use_skill.bind(skill), combat.can_use(skill), grid, 128)
+		button.name = "skill_" + skill
+		button.icon = load("res://art/skills/%s.png" % skill)
+		button.expand_icon = true
+		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+		button.add_theme_font_size_override("font_size", 19)
+	stage.set_meta("actors", actors)
 
 
-func _play(event: Dictionary, actors: Dictionary, bars: Array, stage: Control) -> void:
-	var attacker: TextureRect = actors[event.who]
-	var target: TextureRect = actors["hero" if event.who == "enemy" else "enemy"]
+func pick(index: int) -> void:
+	if busy:
+		return
+	target = index
+	show_combat()
+
+
+func use_skill(skill: String) -> void:
+	if busy or screen != "combat":
+		return
+	var stage: Control = page.find_child("stage", false, false)
+	var actors: Dictionary = stage.get_meta("actors")
+	var events := combat.act(skill, target)
+	if events.is_empty():
+		return
+	busy = true
+	# zapis od razu: zamknięcie aplikacji nie cofnie ruchu ani nagrody
+	var summary := Story.after_fight(game, combat) if combat.over() else ""
+	game.save(save_path)
+	for event in events:
+		await _play(event, actors, stage)
+	busy = false
+	if summary.is_empty():
+		show_combat()
+	else:
+		show_result(summary, combat.won())
+
+
+func _play(event: Dictionary, actors: Dictionary, stage: Control) -> void:
+	var attacker: Control = actors[event.who]
+	var victim: Control = actors[event.on]
 	var home := attacker.position
-	var step_ := Vector2(-70 if event.who == "enemy" else 70, 0)
-	var time := 0.14 / battle_speed
+	var time := 0.11 / battle_speed
+	var lunge := Vector2(-60 if event.who is int else 60, 0) if typeof(event.who) != typeof(event.on) or event.who != event.on else Vector2.ZERO
 	var tween := create_tween()
-	tween.tween_property(attacker, "position", home + step_, time)
+	tween.tween_property(attacker, "position", home + lunge, time)
 	await tween.finished
-	bars[0 if event.who == "enemy" else 1].value = event.hp
-	target.modulate = Color(1, 0.45, 0.4)
-	var number := _label(("KRYTYK! " if event.crit else "") + "-%d" % event.hit, 46 if event.crit else 38,
-		stage, Color("ffd35a") if event.who != "enemy" else Color("ff6a55"))
+	var hurt := str(event.text).contains("-")
+	if hurt:
+		victim.modulate = Color(1, 0.4, 0.35)
+	var color := Color("ff6a55") if event.who is int else Color("ffd35a")
+	var number := _label(event.text, 46 if event.get("crit", false) else 36, stage, color)
 	number.autowrap_mode = TextServer.AUTOWRAP_OFF
-	number.position = target.position + Vector2(target.size.x * 0.25, target.size.y * 0.15)
+	number.position = victim.position + Vector2(victim.size.x * 0.15, victim.size.y * 0.2)
 	var back := create_tween().set_parallel()
 	back.tween_property(attacker, "position", home, time)
-	back.tween_property(target, "modulate", Color.WHITE, time * 2)
-	back.tween_property(number, "position:y", number.position.y - 80, time * 3)
+	back.tween_property(victim, "modulate", Color.WHITE, time * 2)
+	back.tween_property(number, "position:y", number.position.y - 80, time * 4)
+	if hurt and event.value > game.max_hp() * 0.15:
+		# wstrząs przy mocnym trafieniu
+		for offset in [14, -12, 8, -4, 0]:
+			back.chain().tween_property(stage, "position:x", float(offset), 0.03)
 	await back.finished
 	number.queue_free()
+
+
+func show_result(summary: String, won: bool) -> void:
+	_open("result", Story.PLACES[game.location].art, 0.55)
+	_header()
+	_spacer()
+	var card := _card()
+	_label("ZWYCIĘSTWO" if won else "PORAŻKA", 46, card, GOLD if won else Color("d0645a"))
+	_label(summary, 28, card)
+	var button := _button("Dalej", show_map, true, card, 90)
+	button.name = "back"
+	_spacer()
+
+
+# ---------- talenty ----------
+
+func show_talents() -> void:
+	_open("talents", "city", 0.7)
+	_header()
+	_label("Talenty  •  wolne punkty: %d" % game.skill_points, 30, null, GOLD)
+	var branches := GridContainer.new()
+	branches.columns = 3
+	branches.add_theme_constant_override("h_separation", 8)
+	branches.add_theme_constant_override("v_separation", 8)
+	page.add_child(branches)
+	for id in ["fist", "shadow", "bite", "bomb", "strike", "whistle"]:
+		var talent: Dictionary = Game.TALENTS[id]
+		var panel := PanelContainer.new()
+		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		branches.add_child(panel)
+		var column := VBoxContainer.new()
+		panel.add_child(column)
+		_label(talent.branch, 18, column, Color("a89f86"))
+		var icon := _icon("res://art/skills/%s.png" % id, 120)
+		icon.modulate = Color.WHITE if game.has(id) else Color(0.55, 0.55, 0.55)
+		column.add_child(icon)
+		var title := _label(talent.name, 20, column, GOLD)
+		title.custom_minimum_size = Vector2(0, 52)
+		var text := _label(talent.text, 17, column)
+		text.custom_minimum_size = Vector2(0, 90)
+		var button := _button("Masz" if game.has(id) else "Ucz się", learn.bind(id), game.can_learn(id), column, 60)
+		button.name = "learn_" + id
+		button.add_theme_font_size_override("font_size", 20)
+	_spacer()
+	_nav("talents")
+
+
+func learn(id: String) -> void:
+	game.learn(id)
+	game.save(save_path)
+	show_talents()
 
 
 func show_hero() -> void:
@@ -475,7 +596,7 @@ func show_hero() -> void:
 		_label(Game.SLOTS[slot], 20, holder)
 
 	var stats := _card()
-	_label("Zdrowie %d    Cios %d    Krytyk %d%%" % [game.max_hp(), game.damage(), roundi(game.crit_chance() * 100)], 22, stats, GOLD)
+	_label("Zdrowie %d/%d    Cios %d    Krytyk %d%%" % [game.hp, game.max_hp(), game.damage(), roundi(game.crit_chance() * 100)], 22, stats, GOLD)
 	for stat in Game.STAT_NAMES:
 		var row := HBoxContainer.new()
 		stats.add_child(row)
@@ -544,9 +665,25 @@ func show_shop() -> void:
 			game.tokens >= item.price and game.backpack.size() < 6, column, 68)
 		buy_button.icon = load("res://art/ui/coin.png")
 		buy_button.expand_icon = true
+	var supplies := HBoxContainer.new()
+	supplies.add_theme_constant_override("separation", 8)
+	page.add_child(supplies)
+	for entry in [["bandages", "bandage", "Opatrunek", 15], ["bombs", "bomb", "Koktajl", 25]]:
+		var button := _button("%s (%d)\n%d żet." % [entry[2], game.get(entry[0]), entry[3]],
+			supply.bind(entry[0]), game.tokens >= entry[3], supplies, 110)
+		button.name = "supply_" + entry[0]
+		button.icon = load("res://art/skills/%s.png" % entry[1])
+		button.expand_icon = true
+		button.add_theme_font_size_override("font_size", 21)
 	_button("Nowy towar (10)", reroll, game.tokens >= 10, null, 72)
 	_spacer()
 	_nav("shop")
+
+
+func supply(kind: String) -> void:
+	game.buy_supply(kind)
+	game.save(save_path)
+	show_shop()
 
 
 func buy(index: int) -> void:

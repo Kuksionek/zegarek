@@ -15,33 +15,69 @@ func check(condition: bool, what: String) -> void:
 	failed = failed or not condition
 
 
-func _run() -> void:
-	var game := Game.new()
-	game.rng.seed = 7
-	var wins := [0, 0, 0]
-	for i in 200:
-		var powers := [0.75, 1.0, 1.3]
-		for tier in 3:
-			if game.simulate(game.make_enemy("looter", 1, powers[tier])).won:
-				wins[tier] += 1
-	print("wygrane na poziomie 1 (z 200): ", wins)
-	check(wins[0] > 190, "łatwe zlecenie jest łatwe")
-	check(wins[2] > 40 and wins[2] < 190, "trudne zlecenie jest ryzykowne, ale możliwe")
+## Rozsądny gracz: zasłona przed mocnym ciosem, opatrunek przy małym zdrowiu.
+func smart(combat: Combat) -> String:
+	var danger := combat.enemies.any(func(e): return e.hp > 0 and e.intent in ["heavy", "shot"] and not e.stun)
+	if danger and combat.can_use("guard"):
+		return "guard"
+	if combat.game.hp < combat.game.max_hp() * 0.4 and combat.can_use("bandage"):
+		return "bandage"
+	for skill in ["bomb", "bite", "smash"]:
+		if skill in combat.available() and combat.can_use(skill):
+			return skill
+	return "strike"
 
+
+func rate(kinds: Array, level: int, clever: bool, weakened := false) -> int:
+	var wins := 0
+	for i in 200:
+		var game := Game.new()
+		game.rng.seed = 1000 + i
+		while game.level < level:
+			game.add_xp(game.xp_needed())
+		game.hp = game.max_hp()
+		var combat := Combat.new(game, kinds, weakened)
+		var turns := 0
+		while not combat.over() and turns < 60:
+			turns += 1
+			combat.act(smart(combat) if clever else "strike", combat.first_alive())
+		if combat.won():
+			wins += 1
+	return wins
+
+
+func _run() -> void:
+	var table := {
+		"szczury L1": rate(["rat", "rat"], 1, true),
+		"pies+szabrownik L1": rate(["dog", "looter"], 1, true),
+		"pies+kusznik L2": rate(["dog", "sniper"], 2, true),
+		"Poborca L3": rate(["boss"], 3, true),
+		"Poborca L3 bez głowy": rate(["boss"], 3, false),
+		"słaby Poborca L3": rate(["boss"], 3, true, true),
+	}
+	print("wygrane z 200: ", table)
+	check(table["szczury L1"] > 190, "pierwsza walka jest łatwa")
+	check(table["Poborca L3"] > 100, "boss do pokonania z głową")
+	check(table["Poborca L3 bez głowy"] < table["Poborca L3"] - 40, "taktyka ma znaczenie")
+
+	var game := Game.new()
 	game.tokens = 500
 	check(game.buy(0), "zakup")
 	game.equip(0)
-	check(game.equipment.size() == 1, "założony przedmiot")
 	check(game.train("strength"), "trening")
-	game.start_quest(1, 1000.0)
-	check(game.seconds_left(1000.0) == 15.0 and game.seconds_left(2000.0) == 0.0, "czas trasy")
-	game.finish_quest(true)
-	check(game.active.is_empty() and game.quests.size() == 3, "koniec zlecenia")
-	var path := "user://test2d.json"
+	check(game.learn("fist") and not game.learn("bomb"), "talent za punkt")
+	check(Story.can_go(game, "depot") and not Story.can_go(game, "mill"), "drogi na mapie")
+	game.location = "depot"
+	Story.choose(game, "help")
+	check(game.flags.depot == "help" and game.bandages == 2, "wybór ma skutek")
+	game.location = "bridge"
+	check(Story.choose(game, "fight").weakened, "pomoc osłabia bossa")
+	var path := "user://test3.json"
 	game.save(path)
 	var loaded := Game.new()
 	loaded.load_from(path)
-	check(loaded.tokens == game.tokens and loaded.equipment.size() == 1 and loaded.total("strength") == game.total("strength"), "zapis i odczyt")
+	check(loaded.location == "bridge" and loaded.flags.depot == "help" and loaded.has("fist")
+		and loaded.max_hp() == game.max_hp(), "zapis i odczyt")
 
 	root.size = Vector2i(720, 1280)
 	main = load("res://main.tscn").instantiate()
@@ -49,29 +85,40 @@ func _run() -> void:
 	main.battle_speed = 20.0
 	root.add_child(main)
 	await _frames(5)
-	await _tap("Zlecenia")
-	check(main.screen == "quests", "dotyk: tablica zleceń")
-	await _tap("Wyruszam")
-	check(main.screen == "travel", "dotyk: wyruszenie")
-	main.game.active.ends = 0.0
-	await _frames(3)
-	check(main.screen == "battle", "walka po dotarciu")
-	await _tap("Pomiń")
-	await _frames(40)
-	await _tap("Dalej")
-	check(main.screen == "hub", "powrót na pocztę")
+	await _tap("place_tunnel")
+	await _frames(30)
+	check(main.screen == "event" and main.game.location == "tunnel", "dotyk: droga do metra")
+	await _tap("choice_fight")
+	check(main.screen == "combat", "dotyk: walka")
+	await _tap("enemy1")
+	check(main.target == 1, "dotyk: wybór celu")
+	for i in 30:
+		if main.screen != "combat":
+			break
+		await _tap("skill_" + smart(main.combat))
+		for f in 600:
+			if not main.busy:
+				break
+			await process_frame
+		await _frames(3)
+	check(main.screen == "result", "walka skończona dotykiem")
+	await _tap("back")
+	check(main.screen == "map", "powrót na mapę")
 	main.game.backpack = [main.game.make_item()]
-	await _tap("Bohater")
-	check(main.screen == "hero", "dotyk: bohater")
+	await _tap("nav_hero")
 	await _tap("plecak0")
 	await _tap("Załóż")
-	check(main.game.equipment.size() == 1 and main.game.backpack.is_empty(), "dotyk: założenie przedmiotu")
-	await _tap("Warsztat")
-	check(main.screen == "shop", "dotyk: warsztat")
-	await _tap("Poczta")
-	check(main.screen == "hub", "dotyk: powrót na pocztę z menu")
-	await _tap("Złomowisko")
-	check(main.screen == "battle", "dotyk: złomowisko")
+	check(main.game.equipment.size() == 1, "dotyk: założenie przedmiotu")
+	await _tap("nav_talents")
+	await _tap("learn_bite")
+	check(main.game.has("bite"), "dotyk: nauka talentu")
+	await _tap("nav_shop")
+	main.game.tokens = 100
+	main.show_shop()
+	await _tap("supply_bandages")
+	check(main.game.tokens == 85, "dotyk: zakup opatrunku")
+	await _tap("nav_map")
+	check(main.screen == "map", "dotyk: mapa z menu")
 	quit(1 if failed else 0)
 
 
@@ -81,7 +128,7 @@ func _frames(count: int) -> void:
 
 
 func _find(node: Node, text: String) -> Button:
-	if node is Button and (node.text.begins_with(text) or node.name == text):
+	if node is Button and not node.is_queued_for_deletion() and (node.name == text or node.text.begins_with(text)):
 		return node
 	for child in node.get_children():
 		var found := _find(child, text)

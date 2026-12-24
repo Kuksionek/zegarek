@@ -1,9 +1,9 @@
-## Zasady gry bez grafiki: bohater, zlecenia, walki, przedmioty, zapis.
+## Stan gry bez grafiki: bohater, przedmioty, talenty, zapis.
 class_name Game
 extends RefCounted
 
-const FIELDS := ["level", "xp", "tokens", "strength", "vitality", "luck", "rank", "floor_no",
-	"equipment", "backpack", "shop", "quests", "active"]
+const FIELDS := ["level", "xp", "tokens", "strength", "vitality", "luck", "hp", "bandages", "bombs",
+	"skill_points", "skills", "equipment", "backpack", "shop", "location", "cleared", "flags"]
 const SLOTS := {"weapon": "Broń", "jacket": "Kurtka", "boots": "Buty", "charm": "Talizman"}
 const SLOT_STAT := {"weapon": "strength", "jacket": "vitality", "boots": "vitality", "charm": "luck"}
 const STAT_NAMES := {"strength": "Siła", "vitality": "Wytrzymałość", "luck": "Szczęście"}
@@ -13,12 +13,14 @@ const ITEM_NAMES := {
 	"boots": ["Stare glany", "Buty drwala", "Kalosze z kevlarem", "Trapery zwiadowcy"],
 	"charm": ["Pieczęć poczty", "Kieł sfory", "Nakrętka na sznurku", "Zdjęcie bez twarzy"],
 }
-const JOBS := ["Leki dla Młynów", "List do wdowy", "Skrzynka bez adresu", "Baterie dla radiowca",
-	"Ziarno na zasiew", "Mapa starych tuneli", "Insulina za mur", "Czarna walizka"]
-const ENEMIES := {
-	"dog": {"name": "Zdziczały pies", "hp": 0.8, "damage": 0.9},
-	"looter": {"name": "Szabrownik", "hp": 1.0, "damage": 1.0},
-	"brute": {"name": "Król Złomu", "hp": 1.5, "damage": 1.15},
+## Talenty: nazwa, gałąź, opis, wymagany wcześniejszy talent.
+const TALENTS := {
+	"fist": {"name": "Twarda skóra", "branch": "Twardziel", "text": "+25% zdrowia", "needs": ""},
+	"bomb": {"name": "Koktajl", "branch": "Twardziel", "text": "Butelka rani wszystkich wrogów", "needs": "fist"},
+	"shadow": {"name": "Cień", "branch": "Cień", "text": "+18% szansy na unik", "needs": ""},
+	"strike": {"name": "Precyzja", "branch": "Cień", "text": "+20% szansy na cios krytyczny", "needs": "shadow"},
+	"bite": {"name": "Szarża Burka", "branch": "Treser", "text": "Burek gryzie i ogłusza wroga", "needs": ""},
+	"whistle": {"name": "Tresura", "branch": "Treser", "text": "Burek bije dwa razy mocniej", "needs": "bite"},
 }
 
 var level := 1
@@ -27,20 +29,24 @@ var tokens := 30
 var strength := 5
 var vitality := 6
 var luck := 3
-var rank := 100
-var floor_no := 1
+var hp := 100
+var bandages := 3
+var bombs := 1
+var skill_points := 1
+var skills: Array = []
 var equipment := {}
 var backpack: Array = []
 var shop: Array = []
-var quests: Array = []
-var active := {}
+var location := "post"
+var cleared: Array = []
+var flags := {}
 var rng := RandomNumberGenerator.new()
 
 
 func _init() -> void:
 	rng.randomize()
-	refresh_quests()
 	refresh_shop()
+	hp = max_hp()
 
 
 func total(stat: String) -> int:
@@ -52,7 +58,7 @@ func total(stat: String) -> int:
 
 
 func max_hp() -> int:
-	return 40 + total("vitality") * 10
+	return int((40 + total("vitality") * 10) * (1.25 if has("fist") else 1.0))
 
 
 func damage() -> int:
@@ -60,11 +66,34 @@ func damage() -> int:
 
 
 func crit_chance() -> float:
-	return minf(0.5, total("luck") * 0.02)
+	return minf(0.6, total("luck") * 0.02 + (0.2 if has("strike") else 0.0))
+
+
+func dodge_chance() -> float:
+	return 0.18 if has("shadow") else 0.0
+
+
+func has(talent: String) -> bool:
+	return talent in skills
+
+
+func can_learn(talent: String) -> bool:
+	var needs: String = TALENTS[talent].needs
+	return skill_points > 0 and not has(talent) and (needs.is_empty() or has(needs))
+
+
+func learn(talent: String) -> bool:
+	if not can_learn(talent):
+		return false
+	var before := max_hp()
+	skills.append(talent)
+	skill_points -= 1
+	hp += max_hp() - before
+	return true
 
 
 func xp_needed() -> int:
-	return 40 + level * 30
+	return 30 + level * 25
 
 
 func add_xp(amount: int) -> bool:
@@ -76,7 +105,11 @@ func add_xp(amount: int) -> bool:
 		strength += 1
 		vitality += 1
 		luck += 1
+		skill_points += 1
 		gained = true
+	if gained:
+		hp = max_hp()
+		refresh_shop()
 	return gained
 
 
@@ -88,8 +121,10 @@ func train(stat: String) -> bool:
 	var cost := train_cost(stat)
 	if tokens < cost:
 		return false
+	var before := max_hp()
 	tokens -= cost
 	set(stat, int(get(stat)) + 1)
+	hp += max_hp() - before
 	return true
 
 
@@ -102,19 +137,34 @@ func make_item() -> Dictionary:
 	return {"slot": slot, "name": names[rng.randi() % names.size()], "power": power, "price": 12 + power * 9}
 
 
+func loot() -> String:
+	if backpack.size() >= 6:
+		tokens += 15
+		return "Plecak pełny: +15 żetonów"
+	var item := make_item()
+	backpack.append(item)
+	return "Łup: %s (+%d)" % [item.name, item.power]
+
+
 func refresh_shop() -> void:
-	shop = [make_item(), make_item(), make_item()]
+	shop = [make_item(), make_item()]
 
 
 func buy(index: int) -> bool:
-	if index < 0 or index >= shop.size() or backpack.size() >= 6:
+	if index < 0 or index >= shop.size() or backpack.size() >= 6 or tokens < shop[index].price:
 		return false
-	var item: Dictionary = shop[index]
-	if tokens < item.price:
-		return false
-	tokens -= int(item.price)
-	backpack.append(item)
+	tokens -= int(shop[index].price)
+	backpack.append(shop[index])
 	shop.remove_at(index)
+	return true
+
+
+func buy_supply(kind: String) -> bool:
+	var price := 15 if kind == "bandages" else 25
+	if tokens < price:
+		return false
+	tokens -= price
+	set(kind, int(get(kind)) + 1)
 	return true
 
 
@@ -124,118 +174,12 @@ func equip(index: int) -> void:
 	if equipment.has(item.slot):
 		backpack.append(equipment[item.slot])
 	equipment[item.slot] = item
+	hp = mini(hp, max_hp())
 
 
 func sell(index: int) -> void:
 	tokens += int(int(backpack[index].price) / 2.0)
 	backpack.remove_at(index)
-
-
-# ---------- zlecenia ----------
-
-func refresh_quests() -> void:
-	quests = []
-	var jobs := JOBS.duplicate()
-	for tier in 3:
-		var title: String = jobs.pop_at(rng.randi() % jobs.size())
-		quests.append({
-			"title": title,
-			"risk": ["Niskie", "Średnie", "Wysokie"][tier],
-			"seconds": [8, 15, 25][tier],
-			"enemy": "dog" if tier == 0 else ("dog" if rng.randf() < 0.4 else "looter"),
-			"power": [0.75, 1.0, 1.3][tier],
-			"tokens": [14, 24, 40][tier] + level * [3, 5, 8][tier],
-			"xp": [20, 34, 55][tier] + level * 3,
-			"scene": ["forest", "city", "forest"][tier],
-		})
-
-
-func start_quest(index: int, now: float) -> void:
-	if active.is_empty():
-		active = quests[index].duplicate()
-		active["ends"] = now + float(active.seconds)
-
-
-func seconds_left(now: float) -> float:
-	return 0.0 if active.is_empty() else maxf(0.0, float(active.ends) - now)
-
-
-# ---------- walka ----------
-
-func make_enemy(kind: String, enemy_level: int, power: float) -> Dictionary:
-	var base: Dictionary = ENEMIES[kind]
-	return {
-		"kind": kind,
-		"name": base.name,
-		"level": enemy_level,
-		"hp": int((64 + enemy_level * 16) * float(base.hp) * power),
-		"damage": int((10 + enemy_level * 1.8) * float(base.damage) * power),
-	}
-
-
-## Zwraca przebieg walki; każdy wpis to jeden cios.
-func simulate(enemy: Dictionary) -> Dictionary:
-	var events: Array = []
-	var hero_hp := max_hp()
-	var enemy_hp: int = enemy.hp
-	var turn := 0
-	while hero_hp > 0 and enemy_hp > 0 and turn < 60:
-		turn += 1
-		var crit := rng.randf() < crit_chance()
-		var hit := int(damage() * rng.randf_range(0.85, 1.15) * (2.0 if crit else 1.0))
-		enemy_hp = maxi(0, enemy_hp - hit)
-		events.append({"who": "hero", "hit": hit, "crit": crit, "hp": enemy_hp})
-		if enemy_hp > 0 and turn % 3 == 0:
-			var bite := 3 + level * 2
-			enemy_hp = maxi(0, enemy_hp - bite)
-			events.append({"who": "burek", "hit": bite, "crit": false, "hp": enemy_hp})
-		if enemy_hp > 0:
-			var back := int(float(enemy.damage) * rng.randf_range(0.85, 1.15))
-			hero_hp = maxi(0, hero_hp - back)
-			events.append({"who": "enemy", "hit": back, "crit": false, "hp": hero_hp})
-	return {"events": events, "won": enemy_hp <= 0}
-
-
-func finish_quest(won: bool) -> String:
-	var quest := active
-	active = {}
-	refresh_quests()
-	if not won:
-		return "Ładunek przepadł. Burek wyciągnął Cię z kłopotów."
-	tokens += int(quest.tokens)
-	var text := "+%d żetonów, +%d PD" % [quest.tokens, quest.xp]
-	if add_xp(int(quest.xp)):
-		text += "\nAwans na poziom %d!" % level
-		refresh_shop()
-	if rng.randf() < 0.3 and backpack.size() < 6:
-		var item := make_item()
-		backpack.append(item)
-		text += "\nŁup: %s (+%d)" % [item.name, item.power]
-	return text
-
-
-func finish_arena(won: bool) -> String:
-	if not won:
-		rank = maxi(1, rank + 3)
-		return "Porażka. Spadasz na miejsce %d." % rank
-	rank = maxi(1, rank - rng.randi_range(4, 9))
-	var reward := 8 + level * 3
-	tokens += reward
-	add_xp(10)
-	return "Zwycięstwo! Miejsce %d.\n+%d żetonów, +10 PD" % [rank, reward]
-
-
-func finish_floor(won: bool) -> String:
-	if not won:
-		return "Król Złomu jest za silny. Ulepsz sprzęt i wróć."
-	var reward := 40 + floor_no * 25
-	tokens += reward
-	add_xp(40 + floor_no * 10)
-	var story: String = ["Pod hełmem Króla leży kartka z pismem Twojej mentorki.",
-		"Znajdujesz część radia. Ktoś wciąż nadaje.",
-		"Głos w radiu zna Twoje imię."][(floor_no - 1) % 3]
-	floor_no += 1
-	return "+%d żetonów\n%s" % [reward, story]
 
 
 # ---------- zapis ----------
