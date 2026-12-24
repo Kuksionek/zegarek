@@ -4,14 +4,15 @@ Postapokaliptyczne RPG na Androida (Godot 4.4). Prototyp 1: jedna ulica, kurier,
 dziki pies i pierwsza paczka. Modele w grze to tymczasowe bryły.
 
 ## Sterowanie
-Lewa połowa ekranu: drążek. Przycisk „Łom”: atak. Na komputerze: strzałki.
+Lewa połowa ekranu: drążek. „Łom”: atak. „Plecak”: chleb dla psa (zamiast walki) i bandaż.
+Na komputerze: strzałki.
 
 ## APK
 GitHub → Actions → „APK na Androida” → ostatni udany bieg → Artifacts → `ostatni-kurier-apk`.
 
 ## Następne kroki
 1. Modele kuriera i Burka (`docs/koncepty`) w miejsce brył, z animacjami.
-2. Plecak i zlecenia z wyborami.
+2. Siatka plecaka i więcej zleceń z trwałymi skutkami, zapis gry.
 3. Mapa i druga lokacja.
 
 Poprzednia zawartość repozytorium (tarcza zegarka) jest na gałęzi `backup-tarcza-zegarka`.

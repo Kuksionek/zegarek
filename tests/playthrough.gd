@@ -19,8 +19,18 @@ func _run() -> void:
 		game.attack_enemy()
 		game.step(1.0 / 60.0, Vector2.ZERO)
 	_walk(game, game.GOAL_POS)
-	var ok: bool = picked and game.quest == game.Quest.DONE and game.enemy_hp <= 0
+	_walk(game, game.SEALED_POS)
+	_walk(game, game.HOME_POS)
+	var asked: bool = game.choice_panel.visible
+	game.choose(false)
+	var ok: bool = picked and asked and game.quest == game.Quest.DONE and game.tokens == 80 and game.enemy_hp <= 0
 	print("paczka=%s misja=%d pies=%d zdrowie=%d" % [picked, game.quest, game.enemy_hp, game.hp])
+	# chleb rozwiązuje spotkanie bez walki
+	game.quest = game.Quest.PICK_UP
+	game.enemy_hp = 3
+	game.player.position = game.enemy.position + Vector3(0, 0, 4)
+	game.throw_bread()
+	ok = ok and game.enemy_hp == 0 and game.bread == 0
 	print("OK" if ok else "BŁĄD")
 	quit(0 if ok else 1)
 
