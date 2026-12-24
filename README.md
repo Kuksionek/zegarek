@@ -1,16 +1,16 @@
 # Ostatni kurier
 
-Mroczne postapokaliptyczne RPG 2D na Androida (Godot 4.4). Zlecenia na czas, automatyczne walki,
-ekwipunek, warsztat, arena i Złomowisko z kolejnymi piętrami. Gra zapisuje postęp.
+Mroczny roguelite RPG 2D na Androida (Godot 4.4). Postapokaliptyczny kurier, pies Burek i tykająca paczka.
 
-Ilustracje w `art/` wygenerowano AI (Figma). Czcionka: DejaVu Serif Bold (licencja DejaVu).
+## Jak się gra
+- Kurs to trzy dzielnice po rozgałęzionej mapie: walki, elity, zdarzenia, obozy, handlarze, bossowie.
+- Walka na kościach: wkładasz kości w przedmioty w plecaku, Burek ma własną kość.
+- Plecak w kratkę: rzeczy zajmują miejsce i wzmacniają sąsiadów, ładunek też.
+- Po kursie zostają znaczki (ulepszenia) i listy mentorki.
 
-## APK
-GitHub → Actions → „APK na Androida” → ostatni udany bieg → Artifacts → `ostatni-kurier-apk`.
+## Dla programisty
+- `scripts/data.gd` zawartość, `run.gd` stan kursu, `fight.gd` walka, `main.gd` i `fight_view.gd` ekrany.
+- Testy: `godot --headless -s tests/game_test.gd`
+- Balans: `godot --headless -s tests/balance.gd -- 300`
 
-## Inne gałęzie
-- `wersja-3d`: wcześniejszy prototyp 3D
-- `backup-tarcza-zegarka`: poprzednia zawartość repozytorium
-
-## Wersja 0.7
-Rozdział 1: mapa miasta, wydarzenia z wyborami, walka turowa i talenty. Zapis w `save3.json`.
+Grafiki wygenerowano AI (Figma), dźwięki zsyntetyzowano w kodzie. Czcionka: DejaVu Serif Bold (licencja DejaVu).

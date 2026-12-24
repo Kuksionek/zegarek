@@ -1,78 +1,52 @@
-## Interfejs: mapa, wydarzenia, walka turowa, bohater, talenty i warsztat.
+## Ekrany poza walką: poczta, mapa kursu, łupy, zdarzenia, obóz, handlarz i plecak.
 extends Control
 
-const GOLD := Color("d9b45a")
-const PANEL := Color(0.07, 0.08, 0.07, 0.9)
-
-var save_path := "user://save3.json"
-var game := Game.new()
+var save_path := "user://save4.json"
+var run := Run.new()
 var screen := ""
-var battle_speed := 1.0
+var speed := 1.0
+var sfx: Sfx
 var background: TextureRect
 var shade: ColorRect
+var margin: MarginContainer
 var page: VBoxContainer
-var combat: Combat
-var target := 0
-var busy := false
-var _popup: Control
+var overlay: Control
+var picked := -1  # przedmiot zaznaczony w plecaku
+
+const NODE_LOOK := {"start": ["sign", "Start"], "fight": ["@strike", "Walka"], "elite": ["skull", "Elita"],
+	"event": ["sign", "Zdarzenie"], "camp": ["campfire", "Obóz"], "trader": ["sack", "Handlarz"],
+	"cache": ["crate", "Skrytka"], "boss": ["skull", "BOSS"]}
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	game.load_from(save_path)
-	theme = _make_theme()
+	run.load_from(save_path)
+	theme = UI.theme()
 	background = TextureRect.new()
 	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	_fill(background)
 	shade = ColorRect.new()
 	_fill(shade)
-	var margin := MarginContainer.new()
+	margin = MarginContainer.new()
 	_fill(margin)
-	for side in ["left", "right", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 24)
-	margin.add_theme_constant_override("margin_top", 56)
-	page = VBoxContainer.new()
-	page.add_theme_constant_override("separation", 14)
-	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	margin.add_child(page)
-	show_map()
+	for side in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 18)
+	margin.add_theme_constant_override("margin_top", 40)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	sfx = Sfx.new()
+	sfx.enabled = run.meta.sound
+	add_child(sfx)
+	show_hub()
 
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
-		game.save(save_path)
+		save()
 
 
-# ---------- wygląd ----------
-
-func _make_theme() -> Theme:
-	var t := Theme.new()
-	t.default_font = load("res://art/ui/font.ttf")
-	t.default_font_size = 26
-	var styles := {"normal": "button", "hover": "button", "pressed": "button_down", "disabled": "button_off"}
-	for state in styles:
-		t.set_stylebox(state, "Button", _frame(styles[state], 14, 12))
-	t.set_stylebox("focus", "Button", StyleBoxEmpty.new())
-	t.set_color("font_color", "Button", Color("f4e6c2"))
-	t.set_color("font_pressed_color", "Button", Color("ffd978"))
-	t.set_color("font_disabled_color", "Button", Color("8d887a"))
-	t.set_color("font_outline_color", "Button", Color.BLACK)
-	t.set_constant("outline_size", "Button", 6)
-	t.set_color("font_color", "Label", Color("efe2c0"))
-	t.set_stylebox("panel", "PanelContainer", _frame("panel", 20, 22))
-	t.set_stylebox("background", "ProgressBar", _frame("slot", 12, 0))
-	return t
-
-
-## Ramka z tekstury: rogi zostają, środek się rozciąga.
-func _frame(name_: String, edge: int, padding: int) -> StyleBoxTexture:
-	var box := StyleBoxTexture.new()
-	box.texture = load("res://art/ui/%s.png" % name_)
-	box.set_texture_margin_all(edge)
-	box.set_content_margin_all(padding)
-	return box
+func save() -> void:
+	run.save(save_path)
 
 
 func _fill(node: Control) -> void:
@@ -83,618 +57,647 @@ func _fill(node: Control) -> void:
 
 func _open(name_: String, art: String, darkness: float) -> void:
 	screen = name_
-	background.texture = load("res://art/%s.jpg" % art)
+	background.texture = load(UI.art(art))
 	shade.color = Color(0, 0, 0, darkness)
-	_close_popup()
-	for child in page.get_children():
-		page.remove_child(child)
-		child.queue_free()
+	close_overlay()
+	if page:
+		margin.remove_child(page)
+		page.queue_free()
+	page = VBoxContainer.new()
+	page.add_theme_constant_override("separation", 12)
+	page.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	margin.add_child(page)
+	page.modulate.a = 0.0
+	page.create_tween().tween_property(page, "modulate:a", 1.0, 0.18 / speed)
 
 
-func _label(text: String, size_ := 28, parent: Node = null, color := Color("efe6cf")) -> Label:
-	var label := Label.new()
-	label.text = text
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	label.add_theme_font_size_override("font_size", size_)
-	label.add_theme_color_override("font_color", color)
-	label.add_theme_color_override("font_outline_color", Color.BLACK)
-	label.add_theme_constant_override("outline_size", 6)
-	(parent if parent else page).add_child(label)
-	return label
+func wait(seconds: float) -> void:
+	await get_tree().create_timer(seconds / speed).timeout
 
 
-func _button(text: String, action: Callable, enabled := true, parent: Node = null, height := 84) -> Button:
-	var button := Button.new()
-	button.text = text
-	button.disabled = not enabled
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(0, height)
-	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	# odroczone: akcja często usuwa przycisk, który ją wywołał
-	button.pressed.connect(action, CONNECT_DEFERRED)
-	(parent if parent else page).add_child(button)
-	return button
+func shake(power: float) -> void:
+	var tween := create_tween()
+	for offset in [power, -power * 0.8, power * 0.5, -power * 0.3, 0.0]:
+		tween.tween_property(margin, "position:x", offset, 0.035)
 
 
-func _card() -> VBoxContainer:
-	var panel := PanelContainer.new()
-	page.add_child(panel)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
-	panel.add_child(column)
-	return column
+func flash(color: Color) -> void:
+	var rect := ColorRect.new()
+	rect.color = color
+	_fill(rect)
+	var tween := create_tween()
+	tween.tween_property(rect, "modulate:a", 0.0, 0.5 / speed)
+	tween.tween_callback(rect.queue_free)
 
 
-func _spacer() -> void:
-	var space := Control.new()
-	space.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_child(space)
+# ---------- okienka ----------
+
+func close_overlay() -> void:
+	if overlay:
+		remove_child(overlay)
+		overlay.queue_free()
+		overlay = null
 
 
-func _bar(value: float, maximum: float, color: Color, parent: Node) -> ProgressBar:
-	var bar := ProgressBar.new()
-	bar.max_value = maximum
-	bar.value = value
-	bar.show_percentage = false
-	bar.custom_minimum_size = Vector2(0, 28)
-	bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var fill := StyleBoxFlat.new()
-	fill.bg_color = color
-	fill.border_color = color.lightened(0.45)
-	fill.border_width_top = 4
-	fill.set_corner_radius_all(6)
-	fill.set_expand_margin_all(-3)
-	bar.add_theme_stylebox_override("fill", fill)
-	parent.add_child(bar)
-	return bar
-
-
-func _picture(name_: String) -> TextureRect:
-	var picture := TextureRect.new()
-	picture.texture = load("res://art/%s.png" % name_)
-	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return picture
-
-
-func _header() -> void:
-	var panel := PanelContainer.new()
-	page.add_child(panel)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 16)
-	panel.add_child(row)
-	var level := _label("Poz. %d" % game.level, 30, row, GOLD)
-	level.autowrap_mode = TextServer.AUTOWRAP_OFF
-	var xp := _bar(game.xp, game.xp_needed(), Color("5d8a3c"), row)
-	xp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var coin := _icon("res://art/ui/coin.png", 44)
-	row.add_child(coin)
-	var money := _label(str(game.tokens), 30, row, GOLD)
-	money.autowrap_mode = TextServer.AUTOWRAP_OFF
-
-
-func _icon(path: String, side: int) -> TextureRect:
-	var icon := TextureRect.new()
-	icon.texture = load(path)
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.custom_minimum_size = Vector2(side, side)
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return icon
-
-
-func _item_art(item: Dictionary) -> String:
-	var index := maxi(0, Game.ITEM_NAMES[item.slot].find(item.name))
-	return "res://art/items/%s_%d.png" % [item.slot, index]
-
-
-func _rarity(item: Dictionary) -> Color:
-	if int(item.power) >= 6:
-		return Color("d98cff")
-	if int(item.power) >= 4:
-		return Color("6fb4ff")
-	return Color("9ccf6a") if int(item.power) >= 2 else Color("d8d0bc")
-
-
-## Kwadratowy slot ekwipunku. Pusty pokazuje cień przedmiotu.
-func _slot(item: Dictionary, ghost: String, side: int, parent: Node, action: Callable) -> Button:
-	var button := Button.new()
-	button.focus_mode = Control.FOCUS_NONE
-	button.custom_minimum_size = Vector2(side, side)
-	for state in ["normal", "hover", "pressed", "disabled"]:
-		button.add_theme_stylebox_override(state, _frame("slot", 12, 0))
-	parent.add_child(button)
-	var icon := _icon(_item_art(item) if not item.is_empty() else "res://art/items/%s_0.png" % ghost, side - 20)
-	button.add_child(icon)
-	icon.position = Vector2(10, 10)
-	icon.size = Vector2(side - 20, side - 20)
-	if item.is_empty():
-		icon.modulate = Color(0.5, 0.5, 0.45, 0.25)
-		button.disabled = true
-	else:
-		var power := _label("+%d" % item.power, 24, button, _rarity(item))
-		power.autowrap_mode = TextServer.AUTOWRAP_OFF
-		power.position = Vector2(side - 54, side - 42)
-		button.pressed.connect(action, CONNECT_DEFERRED)
-	return button
-
-
-func _nav(active: String) -> void:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 4)
-	page.add_child(row)
-	var tabs := [["map", "Mapa", "res://art/items/charm_0.png", show_map],
-		["hero", "Bohater", "res://art/icon.png", show_hero],
-		["talents", "Talenty (%d)" % game.skill_points if game.skill_points > 0 else "Talenty", "res://art/skills/fist.png", show_talents],
-		["shop", "Warsztat", "res://art/items/weapon_2.png", show_shop]]
-	for tab in tabs:
-		var button := _button(tab[1], tab[3], true, row, 112)
-		button.name = "nav_" + tab[0]
-		button.icon = load(tab[2])
-		button.expand_icon = true
-		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		button.add_theme_font_size_override("font_size", 19)
-		button.add_theme_stylebox_override("normal", _frame("button_down" if tab[0] == active else "panel", 14, 8))
-
-
-func _close_popup() -> void:
-	if _popup:
-		_popup.queue_free()
-		_popup = null
-
-
-## Okno ze szczegółami przedmiotu.
-func _show_item(item: Dictionary, index: int) -> void:
-	_close_popup()
-	_popup = ColorRect.new()
-	(_popup as ColorRect).color = Color(0, 0, 0, 0.75)
-	add_child(_popup)
-	_popup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+func window() -> VBoxContainer:
+	close_overlay()
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.82)
+	add_child(dim)
+	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	overlay = dim
 	var center := CenterContainer.new()
-	_popup.add_child(center)
+	dim.add_child(center)
 	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
-	panel.custom_minimum_size = Vector2(580, 0)
+	panel.custom_minimum_size = Vector2(620, 0)
 	center.add_child(panel)
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 14)
-	panel.add_child(column)
-	column.add_child(_icon(_item_art(item), 240))
-	_label(item.name, 34, column, _rarity(item))
-	_label("%s   +%d %s" % [Game.SLOTS[item.slot], item.power, Game.STAT_NAMES[Game.SLOT_STAT[item.slot]]], 26, column)
-	if index >= 0:
-		var worn: Dictionary = game.equipment.get(item.slot, {})
-		_label("Teraz nosisz: %s" % ("nic" if worn.is_empty() else "%s +%d" % [worn.name, worn.power]), 22, column)
-		_button("Załóż", equip.bind(index), true, column)
-		_button("Sprzedaj za %d" % int(item.price / 2.0), sell_item.bind(index), true, column)
-	_button("Zamknij", _close_popup, true, column)
+	return UI.vbox(panel, 12)
 
 
-# ---------- mapa ----------
+func confirm(text: String, yes: String, action: Callable) -> void:
+	var box := window()
+	UI.label(text, 26, box)
+	UI.button(yes, func():
+		close_overlay()
+		action.call(), box).name = "yes"
+	UI.button("Wróć", close_overlay, box).name = "no"
+
+
+func pause() -> void:
+	var box := window()
+	UI.label("Kurs trwa", 34, box, UI.GOLD)
+	UI.label(help_text(), 21, box)
+	UI.button("Wracam", close_overlay, box).name = "resume"
+	UI.button("Dźwięk: %s" % ("włączony" if sfx.enabled else "wyłączony"), func():
+		toggle_sound()
+		pause(), box).name = "sound"
+	UI.button("Na pocztę (kurs poczeka)", show_hub, box).name = "quit"
+	UI.button("Porzuć kurs", func(): confirm("Na pewno porzucić ten kurs?", "Porzucam", give_up), box).name = "abandon"
+
+
+func help_text() -> String:
+	return "Dotknij kości, potem przedmiotu w plecaku. Kość Burka (z łapą) daje mu rozkaz. Dotknij wroga, żeby w niego celować. Czerwone zapowiedzi to zagrożenia: zbierz osłonę, spłosz wroga (Warcz) albo zabij go wcześniej."
+
+
+func toggle_sound() -> void:
+	run.meta.sound = not sfx.enabled
+	sfx.set_enabled(run.meta.sound)
+	save()
+
+
+func give_up() -> void:
+	run.finish(false)
+	save()
+	route()
+
+
+# ---------- poczta ----------
+
+func show_hub() -> void:
+	_open("hub", "post", 0.25)
+	UI.label("OSTATNI KURIER", 50, page, UI.GOLD)
+	UI.label("Znaczki: %d   •   Doręczone kursy: %d" % [run.meta.stamps, run.meta.wins], 22, page)
+	UI.spacer(page)
+	if run.active() and run.r.pending.kind != "end":
+		UI.button("Wróć na trasę (%s)" % Data.DISTRICTS[run.r.district].name, route, page, 110).name = "resume_run"
+		UI.button("Porzuć kurs", func(): confirm("Na pewno porzucić ten kurs?", "Porzucam", give_up), page, 70).name = "abandon"
+	else:
+		var go := UI.button("Nowy kurs", show_contracts, page, 120)
+		go.name = "new_run"
+		go.add_theme_font_size_override("font_size", 36)
+	var row := UI.hbox(page, 10)
+	UI.button("Ulepszenia", show_unlocks, row, 90).name = "unlocks"
+	UI.button("Listy (%d/%d)" % [run.meta.letters, Data.LETTERS.size()], show_letters, row, 90).name = "letters"
+	var row2 := UI.hbox(page, 10)
+	UI.button("Jak grać", show_help, row2, 76).name = "help"
+	UI.button("Dźwięk: %s" % ("tak" if sfx.enabled else "nie"), func():
+		toggle_sound()
+		show_hub(), row2, 76).name = "sound"
+
+
+func show_help() -> void:
+	var box := window()
+	UI.label("Jak grać", 34, box, UI.GOLD)
+	UI.label("Zabierasz ładunek i idziesz przez trzy dzielnice. Zdrowie nie odnawia się samo, więc wybieraj drogę z głową. Śmierć kończy kurs, ale znaczki i listy zostają.", 22, box)
+	UI.label(help_text(), 22, box)
+	UI.label("Przedmioty zajmują miejsce. Niektóre wzmacniają sąsiadów. Tykającą paczkę możesz otworzyć tylko raz (kość 6).", 22, box)
+	UI.button("Jasne", close_overlay, box).name = "resume"
+
+
+func show_contracts() -> void:
+	_open("contracts", "post", 0.7)
+	UI.label("Wybierz zlecenie", 38, page, UI.GOLD)
+	for id in Data.CONTRACTS:
+		var contract: Dictionary = Data.CONTRACTS[id]
+		var item: Dictionary = Data.ITEMS[contract.item]
+		var column := UI.card(page, "paper")
+		var row := UI.hbox(column, 14)
+		UI.picture(Data.icon_path(item.icon), row, Vector2(150, 150))
+		var side := UI.vbox(row, 4)
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		for entry in [[contract.name, 28], [contract.text, 20], ["Zajmuje %d pól  •  zapłata %d znaczków" % [item.w * item.h, contract.pay], 18]]:
+			var text := UI.label(entry[0], entry[1], side, UI.INK)
+			text.add_theme_constant_override("outline_size", 0)
+		UI.button("Biorę", start.bind(id), side, 70).name = "take_" + id
+	UI.spacer(page)
+	UI.button("Wróć", show_hub, page).name = "back"
+
+
+func start(contract: String) -> void:
+	run.start(contract)
+	save()
+	sfx.play("coin")
+	story(Data.DISTRICTS[0].intro + "\n\nMentorka zostawiła Ci tykającą paczkę. Jest w plecaku. Nie otwieraj jej bez potrzeby.")
+
+
+func story(text: String) -> void:
+	_open("story", Data.DISTRICTS[run.r.district].art[0], 0.35)
+	UI.spacer(page)
+	var box := UI.card(page)
+	UI.label(Data.DISTRICTS[run.r.district].name, 34, box, UI.GOLD)
+	UI.label(text, 25, box)
+	UI.button("Ruszam", show_map, box, 90).name = "go"
+
+
+func show_unlocks() -> void:
+	_open("unlocks", "post", 0.75)
+	UI.label("Ulepszenia  •  znaczki: %d" % run.meta.stamps, 30, page, UI.GOLD)
+	for id in Data.UNLOCKS:
+		var unlock: Dictionary = Data.UNLOCKS[id]
+		var row := UI.hbox(UI.card(page), 10)
+		var side := UI.vbox(row, 0)
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UI.label(unlock.name, 23, side, UI.GOLD)
+		UI.label(unlock.text, 17, side)
+		var owned := run.has_unlock(id)
+		var button := UI.button("Masz" if owned else str(unlock.cost), buy_unlock.bind(id), row, 66,
+			not owned and run.meta.stamps >= unlock.cost)
+		button.name = "unlock_" + id
+		button.size_flags_horizontal = Control.SIZE_SHRINK_END
+		button.custom_minimum_size = Vector2(130, 66)
+	UI.spacer(page)
+	UI.button("Wróć", show_hub, page).name = "back"
+
+
+func buy_unlock(id: String) -> void:
+	if run.buy_unlock(id):
+		sfx.play("coin")
+		save()
+		show_unlocks()
+
+
+func show_letters() -> void:
+	_open("letters", "post", 0.75)
+	UI.label("Listy mentorki", 36, page, UI.GOLD)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+	var list := UI.vbox(scroll, 10)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for i in Data.LETTERS.size():
+		var box := UI.card(list, "paper")
+		var text := UI.label(Data.LETTERS[i] if i < run.meta.letters else "List %d: jeszcze nie znaleziony." % (i + 1), 21, box, UI.INK)
+		text.add_theme_constant_override("outline_size", 0)
+	UI.button("Wróć", show_hub, page).name = "back"
+
+
+# ---------- kurs ----------
+
+## Pokazuje ekran odpowiadający temu, co kurier teraz robi.
+func route() -> void:
+	if not run.active():
+		show_hub()
+		return
+	match run.r.pending.kind:
+		"map":
+			show_map()
+		"fight":
+			show_fight()
+		"reward":
+			show_reward()
+		"event":
+			show_event()
+		"camp":
+			show_camp()
+		"trader":
+			show_trader()
+		"end":
+			show_end()
+
+
+func header() -> void:
+	var row := UI.hbox(UI.card(page), 12)
+	var hp := Control.new()
+	hp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hp.custom_minimum_size = Vector2(0, 44)
+	row.add_child(hp)
+	var fill := UI.bar(run.r.hp, run.r.max_hp, Color("7c9a4e"), hp, 44)
+	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var text := UI.label("Zdrowie %d/%d" % [run.r.hp, run.r.max_hp], 20, hp)
+	text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	UI.picture("res://art/ui/coin.png", row, Vector2(40, 40))
+	UI.label(str(run.r.tokens), 28, row, UI.GOLD, false)
+	UI.picture("res://art/items/package.png", row, Vector2(46, 46))
+	UI.label(str(run.r.ticks) if run.r.sealed else "-", 28, row, UI.RED if run.r.sealed else UI.PALE, false)
+
 
 func show_map() -> void:
-	_open("map", "city", 0.8)
-	_header()
-	_label(Story.goal(game), 22, null, GOLD)
+	_open("map", "map", 0.62)
+	header()
+	UI.label("%s  •  %d/3" % [Data.DISTRICTS[run.r.district].name, run.r.district + 1], 28, page, UI.GOLD)
+	if run.r.note != "":
+		UI.label(run.r.note, 19, page, Color("ffb080"))
 	var area := Control.new()
+	area.name = "area"
 	area.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	area.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	page.add_child(area)
-	var map := _icon("res://art/map.jpg", 0)
-	map.stretch_mode = TextureRect.STRETCH_SCALE
-	area.add_child(map)
-	var spots := {}
-	for id in Story.PLACES:
-		var here: bool = id == game.location
-		var open_way := Story.can_go(game, id)
-		var spot := _button(Story.PLACES[id].name, travel.bind(id), here or open_way, area, 58)
-		spot.name = "place_" + id
-		spot.add_theme_font_size_override("font_size", 20)
-		if here:
-			spot.add_theme_stylebox_override("normal", _frame("paper", 14, 8))
-			spot.add_theme_color_override("font_color", Color("ffd978"))
-		spots[id] = spot
-	var marker := _icon("res://art/courier.png", 0)
-	area.add_child(marker)
-	var place_all := func():
-		var scale_ := minf(area.size.x / 1024.0, area.size.y / 1536.0)
-		map.size = Vector2(1024, 1536) * scale_
-		map.position = (area.size - map.size) / 2.0
-		for id in spots:
-			var at: Vector2 = map.position + Story.PLACES[id].pos * map.size
-			spots[id].size = Vector2(160, 58)
-			spots[id].position = at - Vector2(80, 0)
-		marker.size = Vector2(90, 130)
-		marker.position = map.position + Story.PLACES[game.location].pos * map.size - Vector2(45, 126)
-	area.resized.connect(place_all)
-	area.set_meta("marker", marker)
-	area.set_meta("map", map)
-	area.name = "area"
-	_nav("map")
+	area.draw.connect(_draw_paths.bind(area))
+	area.resized.connect(_place_nodes.bind(area))
+	var row := UI.hbox(page, 10)
+	UI.button("Plecak", show_bag, row, 90).name = "bag"
+	UI.button("Menu", pause, row, 90).name = "menu"
 
 
-func travel(id: String) -> void:
-	if busy:
+func _node_position(area: Control, row: int, col: int) -> Vector2:
+	var step_ := area.size.y / Run.ROWS
+	return Vector2(area.size.x * run.r.map[row][col].x, area.size.y - step_ * (row + 0.5))
+
+
+func _place_nodes(area: Control) -> void:
+	for child in area.get_children():
+		area.remove_child(child)
+		child.queue_free()
+	var side := minf(108.0, area.size.y / Run.ROWS - 8.0)
+	for row in Run.ROWS:
+		for col in run.r.map[row].size():
+			var node: Dictionary = run.r.map[row][col]
+			var look: Array = NODE_LOOK[node.type]
+			var here: bool = row == run.r.row and col == run.r.col
+			var open_ := run.can_enter(row, col)
+			var button := UI.button("", travel.bind(row, col), area, int(side), open_)
+			button.name = "node%d_%d" % [row, col]
+			button.size = Vector2(side, side)
+			button.position = _node_position(area, row, col) - button.size / 2.0
+			for state in ["normal", "hover", "pressed", "disabled"]:
+				button.add_theme_stylebox_override(state, UI.frame("button_down" if open_ else "slot", 12, 0))
+			var path := "res://art/courier.png" if here else Data.icon_path(look[0])
+			if node.type == "boss" and not here:
+				var boss: String = Data.DISTRICTS[run.r.district].boss[0]
+				path = UI.art(Data.ENEMIES[boss].art)
+			var icon := UI.picture(path, button)
+			icon.position = Vector2(8, 4)
+			icon.size = Vector2(side - 16, side - 22)
+			if not open_ and not here:
+				icon.modulate = Color(0.65, 0.65, 0.65, 0.9 if row > run.r.row else 0.3)
+			var caption := UI.label("Tu jesteś" if here else look[1], 15, button, UI.GOLD if open_ or here else UI.PALE, false)
+			caption.position = Vector2(0, side - 22)
+			caption.size = Vector2(side, 20)
+			if open_:
+				button.pivot_offset = button.size / 2.0
+				var pulse := button.create_tween().set_loops()
+				pulse.tween_property(button, "scale", Vector2(1.08, 1.08), 0.55)
+				pulse.tween_property(button, "scale", Vector2.ONE, 0.55)
+	area.queue_redraw()
+
+
+func _draw_paths(area: Control) -> void:
+	for row in Run.ROWS - 1:
+		for col in run.r.map[row].size():
+			for next in run.r.map[row][col].links:
+				var open_: bool = row == run.r.row and col == run.r.col
+				area.draw_dashed_line(_node_position(area, row, col), _node_position(area, row + 1, next),
+					Color("ffd35a") if open_ else Color(0.75, 0.66, 0.48, 0.45), 6.0 if open_ else 4.0, 14.0)
+
+
+func travel(row: int, col: int) -> void:
+	if not run.enter(row, col):
 		return
-	if id != game.location:
-		if not Story.can_go(game, id):
-			return
-		busy = true
-		var area := page.find_child("area", false, false)
-		var marker: Control = area.get_meta("marker")
-		var map: Control = area.get_meta("map")
-		var tween := create_tween()
-		tween.tween_property(marker, "position",
-			map.position + Story.PLACES[id].pos * map.size - Vector2(45, 126), 0.8 / battle_speed)
-		await tween.finished
-		busy = false
-		game.location = id
-		game.save(save_path)
-	show_event()
+	save()
+	sfx.play("tick")
+	route()
 
 
-# ---------- wydarzenia ----------
-
-func show_event(result := "") -> void:
-	var event := Story.event(game)
-	_open("event", event.art, 0.15)
-	_header()
-	_label(event.title, 44, null, GOLD)
-	_spacer()
-	var card := _card()
-	_label(result if not result.is_empty() else event.text, 26, card)
-	if result.is_empty():
-		for choice in event.choices:
-			var button := _button(choice.label, choose.bind(choice.id), choice.enabled, card, 78)
-			button.name = "choice_" + choice.id
-	var back := _button("Na mapę" if result.is_empty() else "Dalej", show_map, true, card, 78)
-	back.name = "back"
+func show_fight() -> void:
+	_open("fight", str(run.r.fight.art), 0.12)
+	var view := FightView.new(self)
+	view.name = "fight"
+	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	page.add_child(view)
+	if run.meta.runs == 1 and not run.r.has("helped"):
+		run.r["helped"] = true
+		save()
+		show_help()
 
 
-func choose(id: String) -> void:
-	var outcome := Story.choose(game, id)
-	if outcome.has("fight"):
-		start_fight(outcome.fight, outcome.get("weakened", false))
-		return
-	game.save(save_path)
-	show_event(outcome.text)
-
-
-# ---------- walka ----------
-
-func start_fight(kinds: Array, weakened := false) -> void:
-	combat = Combat.new(game, kinds, weakened)
-	target = 0
-	busy = false
-	show_combat()
-
-
-func show_combat() -> void:
-	_open("combat", Story.PLACES[game.location].art, 0.1)
-	_spacer()
-	var stage := Control.new()
-	stage.name = "stage"
-	stage.custom_minimum_size = Vector2(0, 660)
-	stage.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	page.add_child(stage)
-	var width := size.x - 48.0
-	var actors := {}
-	for spec in [["hero", "courier", Vector2(0.0, 190), Vector2(0.4, 420)], ["burek", "burek", Vector2(0.14, 440), Vector2(0.26, 200)]]:
-		var picture := _picture(spec[1])
-		picture.position = Vector2(width * spec[2].x, spec[2].y)
-		picture.size = Vector2(width * spec[3].x, spec[3].y)
-		stage.add_child(picture)
-		actors[spec[0]] = picture
-	var count := combat.enemies.size()
-	var slot_width := width * 0.57 / count
-	if combat.first_alive() >= 0 and combat.enemies[target].hp <= 0:
-		target = combat.first_alive()
-	for i in count:
-		var enemy: Dictionary = combat.enemies[i]
-		var tall: float = {"boss": 450.0, "brute": 440.0, "rat": 220.0, "dog": 240.0}.get(enemy.kind, 370.0)
-		var box := Control.new()
-		box.position = Vector2(width * 0.43 + slot_width * i, 610 - tall)
-		box.size = Vector2(slot_width, tall)
-		stage.add_child(box)
-		var picture := _picture(enemy.kind)
-		picture.size = box.size
-		if enemy.kind in ["rat", "dog"]:
-			# zwierzęta są szerokie: większy obraz, co drugie stoi głębiej
-			picture.size = Vector2(maxf(slot_width, 250.0 if enemy.kind == "rat" else 270.0), tall)
-			picture.position = Vector2((slot_width - picture.size.x) / 2.0, -70.0 * (i % 2))
-		box.add_child(picture)
-		actors[i] = box
-		if enemy.hp <= 0:
-			box.modulate = Color(0.3, 0.3, 0.3, 0.45)
-			continue
-		var touch := Button.new()
-		touch.name = "enemy%d" % i
-		touch.flat = true
-		touch.focus_mode = Control.FOCUS_NONE
-		for state in ["normal", "hover", "pressed"]:
-			touch.add_theme_stylebox_override(state, StyleBoxEmpty.new())
-		touch.size = box.size
-		touch.pressed.connect(pick.bind(i), CONNECT_DEFERRED)
-		box.add_child(touch)
-		var info := VBoxContainer.new()
-		info.add_theme_constant_override("separation", 2)
-		info.size = Vector2(slot_width, 100)
-		info.position = Vector2(0, -108)
-		info.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		box.add_child(info)
-		var intent: String = {"attack": "Atakuje", "heavy": "MOCNY CIOS!", "aim": "Celuje", "shot": "STRZELA!"}[enemy.intent]
-		var warn: bool = enemy.intent in ["heavy", "shot"]
-		_label("Ogłuszony" if enemy.stun else intent, 22, info, Color("ff7a55") if warn else Color("d8d0bc"))
-		_label(("> %s <" if i == target else "%s") % enemy.name, 20, info, GOLD if i == target else Color("efe2c0"))
-		_bar(enemy.hp, enemy.max, Color("a8453a"), info)
-
-	var status := _card()
-	var hp_text := _label("Kurier  %d / %d" % [game.hp, game.max_hp()], 24, status)
-	hp_text.name = "hp"
-	_bar(game.hp, game.max_hp(), Color("7c9a4e"), status)
-
-	if combat.over():
-		return
-	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	page.add_child(grid)
-	for skill in combat.available():
-		var label: String = Combat.SKILLS[skill].name
-		if skill == "bandage":
-			label = "Opatrunek x%d" % game.bandages
-		elif skill == "bomb":
-			label = "Koktajl x%d" % game.bombs
-		var wait := int(combat.cooldowns.get(skill, 0))
-		if wait > 0:
-			label = "Za %d tur" % wait if wait > 1 else "Za 1 turę"
-		var button := _button(label, use_skill.bind(skill), combat.can_use(skill), grid, 128)
-		button.name = "skill_" + skill
-		button.icon = load("res://art/skills/%s.png" % skill)
-		button.expand_icon = true
-		button.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		button.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		button.add_theme_font_size_override("font_size", 19)
-	stage.set_meta("actors", actors)
-
-
-func pick(index: int) -> void:
-	if busy:
-		return
-	target = index
-	show_combat()
-
-
-func use_skill(skill: String) -> void:
-	if busy or screen != "combat":
-		return
-	var stage: Control = page.find_child("stage", false, false)
-	var actors: Dictionary = stage.get_meta("actors")
-	var events := combat.act(skill, target)
-	if events.is_empty():
-		return
-	busy = true
-	# zapis od razu: zamknięcie aplikacji nie cofnie ruchu ani nagrody
-	var summary := Story.after_fight(game, combat) if combat.over() else ""
-	game.save(save_path)
-	for event in events:
-		await _play(event, actors, stage)
-	busy = false
-	if summary.is_empty():
-		show_combat()
+func fight_over(won: bool, type: String, enemy_hp: int) -> void:
+	if won:
+		sfx.play("win")
+		run.win_fight(type, enemy_hp)
 	else:
-		show_result(summary, combat.won())
+		sfx.play("lose")
+		run.finish(false)
+	save()
+	route()
 
 
-func _play(event: Dictionary, actors: Dictionary, stage: Control) -> void:
-	var attacker: Control = actors[event.who]
-	var victim: Control = actors[event.on]
-	var home := attacker.position
-	var time := 0.11 / battle_speed
-	var lunge := Vector2(-60 if event.who is int else 60, 0) if typeof(event.who) != typeof(event.on) or event.who != event.on else Vector2.ZERO
-	var tween := create_tween()
-	tween.tween_property(attacker, "position", home + lunge, time)
-	await tween.finished
-	var hurt := str(event.text).contains("-")
-	if hurt:
-		victim.modulate = Color(1, 0.4, 0.35)
-	var color := Color("ff6a55") if event.who is int else Color("ffd35a")
-	var number := _label(event.text, 46 if event.get("crit", false) else 36, stage, color)
-	number.autowrap_mode = TextServer.AUTOWRAP_OFF
-	number.position = victim.position + Vector2(victim.size.x * 0.15, victim.size.y * 0.2)
-	var back := create_tween().set_parallel()
-	back.tween_property(attacker, "position", home, time)
-	back.tween_property(victim, "modulate", Color.WHITE, time * 2)
-	back.tween_property(number, "position:y", number.position.y - 80, time * 4)
-	if hurt and event.value > game.max_hp() * 0.15:
-		# wstrząs przy mocnym trafieniu
-		for offset in [14, -12, 8, -4, 0]:
-			back.chain().tween_property(stage, "position:x", float(offset), 0.03)
-	await back.finished
-	number.queue_free()
+func show_reward() -> void:
+	var data: Dictionary = run.r.pending
+	_open("reward", Data.DISTRICTS[run.r.district].art[1], 0.72)
+	header()
+	UI.label(data.title, 38, page, UI.GOLD)
+	if data.tokens > 0:
+		UI.label("+%d żetonów" % data.tokens, 22, page)
+	if not data.talismans.is_empty():
+		UI.label("Wybierz talizman", 26, page)
+		for id in data.talismans:
+			var talisman: Dictionary = Data.TALISMANS[id]
+			var row := UI.hbox(UI.card(page), 12)
+			UI.picture("res://art/%s.png" % talisman.icon, row, Vector2(76, 76))
+			var side := UI.vbox(row, 0)
+			side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			UI.label(talisman.name, 22, side, UI.GOLD)
+			UI.label(talisman.text, 18, side)
+			var button := UI.button("Biorę", take_talisman.bind(id), row, 70)
+			button.name = "talisman_" + id
+			button.size_flags_horizontal = Control.SIZE_SHRINK_END
+			button.custom_minimum_size = Vector2(130, 70)
+	elif not data.items.is_empty():
+		UI.label("Wybierz jeden łup", 26, page)
+		for id in data.items:
+			_item_offer(id, "Biorę", take.bind(id), "take_" + id)
+	UI.spacer(page)
+	var row := UI.hbox(page, 10)
+	UI.button("Plecak", show_bag, row, 90).name = "bag"
+	UI.button("Dalej" if data.items.is_empty() else "Pomiń (+8 żet.)", skip_reward, row, 90,
+		data.talismans.is_empty()).name = "skip"
 
 
-func show_result(summary: String, won: bool) -> void:
-	_open("result", Story.PLACES[game.location].art, 0.55)
-	_header()
-	_spacer()
-	var card := _card()
-	_label("ZWYCIĘSTWO" if won else "PORAŻKA", 46, card, GOLD if won else Color("d0645a"))
-	_label(summary, 28, card)
-	var button := _button("Dalej", show_map, true, card, 90)
-	button.name = "back"
-	_spacer()
+func take_talisman(id: String) -> void:
+	run.add_talisman(id)
+	run.r.pending.talismans = []
+	sfx.play("coin")
+	save()
+	show_reward()
 
 
-# ---------- talenty ----------
-
-func show_talents() -> void:
-	_open("talents", "city", 0.7)
-	_header()
-	_label("Talenty  •  wolne punkty: %d" % game.skill_points, 30, null, GOLD)
-	var branches := GridContainer.new()
-	branches.columns = 3
-	branches.add_theme_constant_override("h_separation", 8)
-	branches.add_theme_constant_override("v_separation", 8)
-	page.add_child(branches)
-	for id in ["fist", "shadow", "bite", "bomb", "strike", "whistle"]:
-		var talent: Dictionary = Game.TALENTS[id]
-		var panel := PanelContainer.new()
-		panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		branches.add_child(panel)
-		var column := VBoxContainer.new()
-		panel.add_child(column)
-		_label(talent.branch, 18, column, Color("a89f86"))
-		var icon := _icon("res://art/skills/%s.png" % id, 120)
-		icon.modulate = Color.WHITE if game.has(id) else Color(0.55, 0.55, 0.55)
-		column.add_child(icon)
-		var title := _label(talent.name, 20, column, GOLD)
-		title.custom_minimum_size = Vector2(0, 52)
-		var text := _label(talent.text, 17, column)
-		text.custom_minimum_size = Vector2(0, 90)
-		var button := _button("Masz" if game.has(id) else "Ucz się", learn.bind(id), game.can_learn(id), column, 60)
-		button.name = "learn_" + id
-		button.add_theme_font_size_override("font_size", 20)
-	_spacer()
-	_nav("talents")
+func _item_offer(id: String, verb: String, action: Callable, name_: String, enabled := true) -> void:
+	var item: Dictionary = Data.ITEMS[id]
+	var row := UI.hbox(UI.card(page), 12)
+	UI.picture(Data.icon_path(item.icon), row, Vector2(100, 100))
+	var side := UI.vbox(row, 2)
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var color: Color = [UI.PALE, UI.BLUE, Color("d98cff")][item.rarity]
+	UI.label(item.name, 22, side, color)
+	var text := BagView.describe(run, {"id": id, "x": -9, "y": -9, "up": 0, "uid": -1})
+	UI.label(text.trim_prefix(item.name).trim_prefix(":").strip_edges(), 17, side)
+	UI.label("Rozmiar %dx%d" % [item.w, item.h], 15, side, Color("a89f86"))
+	var button := UI.button(verb, action, row, 70, enabled)
+	button.name = name_
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	button.custom_minimum_size = Vector2(130, 70)
 
 
-func learn(id: String) -> void:
-	game.learn(id)
-	game.save(save_path)
-	show_talents()
+func take(id: String) -> void:
+	if run.add_item(id):
+		sfx.play("coin")
+		run.r.pending.items = []
+		save()
+		show_reward()
+	else:
+		var box := window()
+		UI.label("Nie ma miejsca na: %s (%dx%d).\nPrzełóż albo sprzedaj coś w plecaku i wybierz jeszcze raz." % [Data.ITEMS[id].name, Data.ITEMS[id].w, Data.ITEMS[id].h], 24, box)
+		UI.button("Otwórz plecak", show_bag, box).name = "bag"
+		UI.button("Wróć", close_overlay, box).name = "no"
 
 
-func show_hero() -> void:
-	_open("hero", "city", 0.55)
-	_header()
-	var gear := HBoxContainer.new()
-	gear.add_theme_constant_override("separation", 12)
-	page.add_child(gear)
-	var left := VBoxContainer.new()
-	var portrait := PanelContainer.new()
-	var right := VBoxContainer.new()
-	for side in [left, right]:
-		side.alignment = BoxContainer.ALIGNMENT_CENTER
-		side.add_theme_constant_override("separation", 24)
-	portrait.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	portrait.custom_minimum_size = Vector2(0, 410)
-	for node in [left, portrait, right]:
-		gear.add_child(node)
-	portrait.add_child(_picture("courier"))
-	for slot in Game.SLOTS:
-		var column: VBoxContainer = left if slot in ["weapon", "charm"] else right
-		var holder := VBoxContainer.new()
-		column.add_child(holder)
-		var item: Dictionary = game.equipment.get(slot, {})
-		_slot(item, slot, 148, holder, _show_item.bind(item, -1))
-		_label(Game.SLOTS[slot], 20, holder)
-
-	var stats := _card()
-	_label("Zdrowie %d/%d    Cios %d    Krytyk %d%%" % [game.hp, game.max_hp(), game.damage(), roundi(game.crit_chance() * 100)], 22, stats, GOLD)
-	for stat in Game.STAT_NAMES:
-		var row := HBoxContainer.new()
-		stats.add_child(row)
-		var name_ := _label(Game.STAT_NAMES[stat], 26, row)
-		name_.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		name_.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var value := _label(str(game.total(stat)), 30, row, GOLD)
-		value.autowrap_mode = TextServer.AUTOWRAP_OFF
-		value.custom_minimum_size = Vector2(90, 0)
-		var plus := _button("+  %d" % game.train_cost(stat), train.bind(stat),
-			game.tokens >= game.train_cost(stat), row, 62)
-		plus.size_flags_horizontal = Control.SIZE_SHRINK_END
-		plus.custom_minimum_size = Vector2(170, 62)
-		plus.icon = load("res://art/ui/coin.png")
-		plus.expand_icon = true
-
-	var bag := HBoxContainer.new()
-	bag.add_theme_constant_override("separation", 7)
-	bag.alignment = BoxContainer.ALIGNMENT_CENTER
-	page.add_child(bag)
-	for i in 6:
-		var item: Dictionary = game.backpack[i] if i < game.backpack.size() else {}
-		var slot_button := _slot(item, "jacket", 105, bag, _show_item.bind(item, i))
-		slot_button.name = "plecak%d" % i
-		if item.is_empty():
-			slot_button.get_child(0).visible = false
-	_spacer()
-	_nav("hero")
+func skip_reward() -> void:
+	if not run.r.pending.items.is_empty():
+		run.r.tokens += 8
+	var was_boss: bool = run.r.pending.get("boss", false)
+	run.leave_reward()
+	save()
+	if was_boss and run.r.pending.kind == "map":
+		story(Data.DISTRICTS[run.r.district].intro + "\n\n" + run.r.note)
+	else:
+		route()
 
 
-func train(stat: String) -> void:
-	game.train(stat)
-	game.save(save_path)
-	show_hero()
+func show_event() -> void:
+	var event: Dictionary = Data.EVENTS[run.r.pending.id]
+	_open("event", event.art, 0.15)
+	header()
+	UI.spacer(page)
+	var box := UI.card(page)
+	UI.label(event.text, 26, box)
+	for i in event.options.size():
+		var option: Dictionary = event.options[i]
+		UI.button(option.label, choose.bind(i), box, 80, run.option_enabled(option)).name = "option%d" % i
 
 
-func equip(index: int) -> void:
-	game.equip(index)
-	game.save(save_path)
-	show_hero()
+func choose(index: int) -> void:
+	var art: String = Data.EVENTS[run.r.pending.id].art
+	var result := run.choose(index)
+	save()
+	if run.r.pending.kind == "fight":
+		show_fight()
+		return
+	_open("result", art, 0.35)
+	header()
+	UI.spacer(page)
+	var box := UI.card(page)
+	UI.label(result if result != "" else "Idziesz dalej.", 26, box)
+	UI.button("Dalej", show_map, box, 90).name = "go"
 
 
-func sell_item(index: int) -> void:
-	game.sell(index)
-	game.save(save_path)
-	show_hero()
+func show_camp() -> void:
+	_open("camp", "camp", 0.1)
+	header()
+	UI.label("Obóz", 40, page, UI.GOLD)
+	UI.spacer(page)
+	var box := UI.card(page)
+	UI.label("Ogień, puszka i chrapiący Burek. Masz czas na jedną rzecz.", 24, box)
+	UI.button("Odpocznij (+%d zdrowia)" % run.camp_heal(), rest, box, 90).name = "rest"
+	UI.button("Ulepsz przedmiot", show_upgrade, box, 90).name = "upgrade"
+	UI.button("Plecak", show_bag, box, 70).name = "bag"
 
 
-func show_shop() -> void:
-	_open("shop", "post", 0.6)
-	_header()
-	_label("Warsztat", 38, null, GOLD)
-	for i in game.shop.size():
-		var item: Dictionary = game.shop[i]
-		var card := _card()
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 16)
-		card.add_child(row)
-		_slot(item, item.slot, 160, row, _show_item.bind(item, -1))
-		var column := VBoxContainer.new()
-		column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(column)
-		_label(item.name, 26, column, _rarity(item))
-		_label("+%d %s" % [item.power, Game.STAT_NAMES[Game.SLOT_STAT[item.slot]]], 22, column)
-		var buy_button := _button("Kup  %d" % item.price, buy.bind(i),
-			game.tokens >= item.price and game.backpack.size() < 6, column, 68)
-		buy_button.icon = load("res://art/ui/coin.png")
-		buy_button.expand_icon = true
-	var supplies := HBoxContainer.new()
-	supplies.add_theme_constant_override("separation", 8)
-	page.add_child(supplies)
-	for entry in [["bandages", "bandage", "Opatrunek", 15], ["bombs", "bomb", "Koktajl", 25]]:
-		var button := _button("%s (%d)\n%d żet." % [entry[2], game.get(entry[0]), entry[3]],
-			supply.bind(entry[0]), game.tokens >= entry[3], supplies, 110)
-		button.name = "supply_" + entry[0]
-		button.icon = load("res://art/skills/%s.png" % entry[1])
+func rest() -> void:
+	run.camp_rest()
+	sfx.play("heal")
+	save()
+	show_map()
+
+
+func show_upgrade() -> void:
+	var box := window()
+	UI.label("Co ulepszyć? (+3 do działania)", 28, box, UI.GOLD)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	box.add_child(grid)
+	for item in run.r.bag:
+		if not run.can_upgrade(item):
+			continue
+		var button := UI.button(run.def(item).name + "+".repeat(int(item.up)), upgrade.bind(item.uid), grid, 100)
+		button.name = "up_%d" % item.uid
+		button.icon = load(Data.icon_path(run.def(item).icon))
 		button.expand_icon = true
-		button.add_theme_font_size_override("font_size", 21)
-	_button("Nowy towar (10)", reroll, game.tokens >= 10, null, 72)
-	_spacer()
-	_nav("shop")
+		button.custom_minimum_size = Vector2(296, 100)
+		button.add_theme_font_size_override("font_size", 18)
+	UI.button("Wróć", close_overlay, box).name = "no"
 
 
-func supply(kind: String) -> void:
-	game.buy_supply(kind)
-	game.save(save_path)
-	show_shop()
+func upgrade(uid: int) -> void:
+	if run.camp_upgrade(uid):
+		sfx.play("block")
+		save()
+		show_map()
+
+
+func show_trader() -> void:
+	var data: Dictionary = run.r.pending
+	_open("trader", "city", 0.72)
+	header()
+	UI.label("Handlarz", 34, page, UI.GOLD)
+	for i in data.items.size():
+		var id: String = data.items[i]
+		var price: int = Data.PRICES[Data.ITEMS[id].rarity]
+		_item_offer(id, str(price), buy.bind(i), "buy%d" % i, run.r.tokens >= price)
+	for id in data.talisman:
+		var talisman: Dictionary = Data.TALISMANS[id]
+		UI.button("Talizman: %s (%s)  •  70" % [talisman.name, talisman.text], buy_talisman, page, 90,
+			run.r.tokens >= 70).name = "buy_talisman"
+	var row := UI.hbox(page, 10)
+	UI.button("Zupa +25 zdr.  •  18", service.bind("heal"), row, 90, run.r.tokens >= 18 and run.r.hp < run.r.max_hp).name = "heal"
+	UI.button("Napraw ładunek  •  30", service.bind("cargo"), row, 90, run.r.tokens >= 30 and run.r.cargo_hp in [1, 2]).name = "repair"
+	UI.spacer(page)
+	var bottom := UI.hbox(page, 10)
+	UI.button("Plecak / sprzedaj", show_bag, bottom, 90).name = "bag"
+	UI.button("Idę dalej", leave_trader, bottom, 90).name = "go"
+
+
+func leave_trader() -> void:
+	run.r.pending = {"kind": "map"}
+	save()
+	show_map()
+
+
+func buy_talisman() -> void:
+	if run.buy_talisman():
+		sfx.play("coin")
+		save()
+		show_trader()
 
 
 func buy(index: int) -> void:
-	game.buy(index)
-	game.save(save_path)
-	show_shop()
+	if run.buy_item(index):
+		sfx.play("coin")
+		save()
+		show_trader()
+	else:
+		var box := window()
+		UI.label("Nie ma miejsca w plecaku. Przełóż albo sprzedaj coś.", 24, box)
+		UI.button("Wróć", close_overlay, box).name = "no"
 
 
-func reroll() -> void:
-	if game.tokens >= 10:
-		game.tokens -= 10
-		game.refresh_shop()
-		game.save(save_path)
-	show_shop()
+func service(kind: String) -> void:
+	if run.buy_service(kind):
+		sfx.play("heal")
+		save()
+		show_trader()
+
+
+# ---------- plecak ----------
+
+func show_bag() -> void:
+	picked = -1
+	_draw_bag()
+
+
+func _draw_bag() -> void:
+	_open("bag", "camp", 0.7)
+	page.modulate.a = 1.0
+	header()
+	UI.label("Plecak", 34, page, UI.GOLD)
+	UI.label("Dotknij przedmiotu, a potem pola, na które chcesz go przełożyć.", 19, page)
+	var bag := BagView.new(run, 672, 600)
+	bag.name = "grid"
+	bag.item_tapped.connect(pick_item)
+	bag.cell_tapped.connect(place_item)
+	page.add_child(bag)
+	var state := {}
+	var values := {}
+	for item in run.r.bag:
+		values[item.uid] = BagView.short_value(run, item)
+		if item.uid == picked:
+			state[item.uid] = "picked"
+	bag.refresh(state, values)
+	var item := run.item_by_uid(picked)
+	if not item.is_empty():
+		var box := UI.card(page)
+		UI.label(BagView.describe(run, item), 20, box)
+		if not run.def(item).get("cargo", false):
+			UI.button("Sprzedaj za %d" % run.sell_value(item), sell.bind(item.uid), box, 70).name = "sell"
+	if not run.r.talismans.is_empty():
+		var lines: Array = run.r.talismans.map(func(id): return "%s: %s" % [Data.TALISMANS[id].name, Data.TALISMANS[id].text])
+		UI.label("\n".join(lines), 17, page, UI.BLUE)
+	UI.spacer(page)
+	UI.button("Gotowe", route, page, 90).name = "done"
+
+
+func pick_item(uid: int) -> void:
+	picked = -1 if picked == uid else uid
+	sfx.play("click")
+	_draw_bag()
+
+
+func place_item(x: int, y: int) -> void:
+	var item := run.item_by_uid(picked)
+	if item.is_empty():
+		return
+	var def: Dictionary = run.def(item)
+	# szukamy takiego ułożenia, w którym przedmiot przykrywa dotknięte pole
+	for dx in def.w:
+		for dy in def.h:
+			if run.move_item(picked, x - dx, y - dy):
+				sfx.play("place")
+				picked = -1
+				save()
+				_draw_bag()
+				return
+
+
+func sell(uid: int) -> void:
+	if run.sell(uid):
+		sfx.play("coin")
+		picked = -1
+		save()
+		_draw_bag()
+
+
+# ---------- koniec kursu ----------
+
+func show_end() -> void:
+	var data: Dictionary = run.r.pending
+	_open("end", "mill" if data.won else "camp", 0.3)
+	UI.spacer(page)
+	var box := UI.card(page)
+	if data.won:
+		UI.label("DORĘCZONE", 52, box, UI.GOLD)
+		var ending := "Paczka przestaje tykać. Na papierze pojawia się Twoje imię." if data.sealed else "Złamana pieczęć wciąż dymi. Cokolwiek było w środku, pomogło Ci dojść. Teraz idzie za Tobą."
+		UI.label(ending, 24, box)
+		UI.label("Ładunek: %d/3, zapłata %d znaczków." % [data.cargo_hp, data.pay], 22, box)
+	else:
+		UI.label("KURS PRZERWANY", 44, box, UI.RED)
+		UI.label("Burek dowlókł Cię na pocztę. Hieronim kręci głową: „Następnym razem inną drogą.”", 24, box)
+	UI.label("+%d znaczków" % data.stamps, 30, box, UI.GOLD)
+	UI.button("Na pocztę", leave_end, box, 90).name = "hub"
+
+
+func leave_end() -> void:
+	run.r = {}
+	save()
+	show_hub()
