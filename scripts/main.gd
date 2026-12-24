@@ -77,8 +77,16 @@ func wait(seconds: float) -> void:
 
 func shake(power: float) -> void:
 	var tween := create_tween()
+	var last := 0.0
 	for offset in [power, -power * 0.8, power * 0.5, -power * 0.3, 0.0]:
-		tween.tween_property(margin, "position:x", offset, 0.035)
+		tween.tween_method(_nudge, last, offset, 0.035)
+		last = offset
+
+
+## Przesuwa tylko na boki. Ustawianie position utrwaliłoby chwilowo zbyt dużą wysokość.
+func _nudge(x: float) -> void:
+	margin.offset_left = x
+	margin.offset_right = x
 
 
 func flash(color: Color) -> void:

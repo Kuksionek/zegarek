@@ -147,6 +147,18 @@ func _run() -> void:
 	main.route()
 	await _frames(20)
 	check(main.screen == "reward", "przerwana wygrana walka daje łup")
+
+	# wstrząs w chwili, gdy nowy ekran ma jeszcze zawyżoną wysokość, nie może jej utrwalić
+	var tall := Control.new()
+	tall.custom_minimum_size = Vector2(0, 4000)
+	main.page.add_child(tall)
+	await _frames(3)
+	main.speed = 1.0
+	main.shake(16.0)
+	await create_timer(0.4).timeout
+	main.show_hub()
+	await _frames(5)
+	check(main.margin.size.y <= 1281.0, "wstrząs nie psuje układu ekranu")
 	quit(1 if failed else 0)
 
 
