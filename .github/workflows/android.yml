@@ -1,0 +1,73 @@
+name: APK na Androida
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT: 4.4.1
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+
+      - name: Godot i szablony eksportu
+        run: |
+          BASE=https://github.com/godotengine/godot/releases/download/$GODOT-stable
+          curl -fsSL -o godot.zip $BASE/Godot_v$GODOT-stable_linux.x86_64.zip
+          curl -fsSL -o templates.tpz $BASE/Godot_v$GODOT-stable_export_templates.tpz
+          unzip -q godot.zip -d "$RUNNER_TEMP/godot"
+          mv "$RUNNER_TEMP/godot/Godot_v$GODOT-stable_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+          echo "$RUNNER_TEMP/godot" >> "$GITHUB_PATH"
+          DIR=$HOME/.local/share/godot/export_templates/$GODOT.stable
+          mkdir -p "$DIR"
+          unzip -q templates.tpz -d "$RUNNER_TEMP/tpz"
+          mv "$RUNNER_TEMP"/tpz/templates/* "$DIR/"
+          rm godot.zip templates.tpz
+
+      - name: Test przejścia misji
+        run: |
+          godot --headless --import
+          godot --headless -s tests/playthrough.gd
+
+      # Ten sam klucz między buildami, żeby nowy APK dało się zainstalować na starym
+      - uses: actions/cache@v4
+        with:
+          path: ~/debug.keystore
+          key: debug-keystore-v1
+
+      - name: Ustawienia Androida
+        run: |
+          [ -f ~/debug.keystore ] || keytool -genkeypair -keystore ~/debug.keystore -alias androiddebugkey \
+            -storepass android -keypass android -keyalg RSA -validity 10000 -dname "CN=Android Debug"
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-4.4.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          EOF
+
+      - name: Eksport APK
+        env:
+          GODOT_ANDROID_KEYSTORE_DEBUG_PATH: /home/runner/debug.keystore
+          GODOT_ANDROID_KEYSTORE_DEBUG_USER: androiddebugkey
+          GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD: android
+        run: |
+          mkdir -p build
+          godot --headless --export-debug Android build/ostatni-kurier.apk
+          test -s build/ostatni-kurier.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ostatni-kurier-apk
+          path: build/ostatni-kurier.apk

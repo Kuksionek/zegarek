@@ -1,0 +1,68 @@
+## Tymczasowe modele z prostych brył, w palecie gry. Docelowo zastąpią je modele .glb.
+class_name Models
+
+const GREEN := Color("4f5a3c")
+const CONCRETE := Color("7d7c76")
+const RUST := Color("7a4a32")
+const YELLOW := Color("b59a4a")
+const SKIN := Color("b98f70")
+const CREAM := Color("d9cfb8")
+const DARK := Color("2e2c29")
+
+static var _materials := {}
+
+
+static func material(color: Color) -> StandardMaterial3D:
+	if not _materials.has(color):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = color
+		m.roughness = 0.95
+		_materials[color] = m
+	return _materials[color]
+
+
+static func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = material(color)
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.position = pos
+	node.rotation = rot
+	parent.add_child(node)
+	return node
+
+
+## Kurier patrzy w stronę -Z.
+static func courier() -> Node3D:
+	var n := Node3D.new()
+	for x in [-0.14, 0.14]:
+		box(n, Vector3(0.2, 0.75, 0.22), Vector3(x, 0.45, 0), CONCRETE)
+		box(n, Vector3(0.22, 0.18, 0.32), Vector3(x, 0.09, -0.04), RUST)
+	box(n, Vector3(0.55, 0.65, 0.3), Vector3(0, 1.15, 0), YELLOW)
+	for x in [-0.37, 0.37]:
+		box(n, Vector3(0.15, 0.65, 0.18), Vector3(x, 1.12, 0), YELLOW)
+	box(n, Vector3(0.26, 0.26, 0.26), Vector3(0, 1.63, 0), SKIN)
+	box(n, Vector3(0.34, 0.3, 0.3), Vector3(0, 1.68, 0.06), YELLOW)
+	box(n, Vector3(0.46, 0.66, 0.24), Vector3(0, 1.18, 0.28), GREEN)
+	box(n, Vector3(0.6, 0.18, 0.2), Vector3(0, 1.6, 0.3), GREEN)
+	box(n, Vector3(0.3, 0.26, 0.1), Vector3(0, 1.08, 0.44), CONCRETE)
+	box(n, Vector3(0.06, 0.7, 0.06), Vector3(0.33, 0.75, 0.05), RUST)
+	return n
+
+
+static func dog(fur: Color, harness: bool) -> Node3D:
+	var n := Node3D.new()
+	box(n, Vector3(0.28, 0.28, 0.65), Vector3(0, 0.48, 0), fur)
+	for x in [-0.1, 0.1]:
+		for z in [-0.24, 0.24]:
+			box(n, Vector3(0.08, 0.36, 0.09), Vector3(x, 0.18, z), fur)
+	box(n, Vector3(0.24, 0.24, 0.25), Vector3(0, 0.7, -0.38), fur)
+	box(n, Vector3(0.12, 0.1, 0.16), Vector3(0, 0.66, -0.56), fur)
+	box(n, Vector3(0.07, 0.17, 0.04), Vector3(0.09, 0.88, -0.36), fur)
+	box(n, Vector3(0.1, 0.05, 0.08), Vector3(-0.12, 0.81, -0.38), fur)
+	box(n, Vector3(0.07, 0.24, 0.07), Vector3(0, 0.68, 0.36), fur, Vector3(0.6, 0, 0))
+	if harness:
+		box(n, Vector3(0.3, 0.3, 0.28), Vector3(0, 0.49, -0.08), GREEN)
+		box(n, Vector3(0.07, 0.17, 0.18), Vector3(-0.18, 0.48, -0.08), YELLOW)
+	return n
