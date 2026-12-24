@@ -36,6 +36,7 @@ jobs:
       - name: Test przejścia misji
         run: |
           godot --headless --import
+          godot --headless -s tests/touch.gd
           godot --headless -s tests/playthrough.gd
 
       # Ten sam klucz między buildami, żeby nowy APK dało się zainstalować na starym
