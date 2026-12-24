@@ -4,7 +4,7 @@ Postapokaliptyczne RPG na Androida (Godot 4.4). Prototyp 1: jedna ulica, kurier,
 dziki pies i pierwsza paczka. Modele w grze to tymczasowe bryły.
 
 ## Sterowanie
-Lewa połowa ekranu: drążek. „Łom”: atak. „Rozmawiaj”: przy Poczmistrzu. „Postać”: statystyki,
+Lewa połowa ekranu: drążek. Przeciąganie po prawej: obrót kamery. „Łom”: atak. „Rozmawiaj”: przy Poczmistrzu. „Postać”: statystyki,
 bandaż, chleb i punkty rozwoju. Na komputerze: strzałki.
 
 ## RPG

@@ -33,6 +33,7 @@ var _attack_wait := 0.0
 var _swing := 0.0
 var _phase := 0.0
 var _message_time := 0.0
+var camera_yaw := 0.0
 
 
 func _ready() -> void:
@@ -260,7 +261,8 @@ func _finish_looter() -> void:
 func _process(delta: float) -> void:
 	var input := joystick.value as Vector2
 	input += Input.get_vector("ui_left", "ui_right", "ui_up", "ui_down")
-	step(delta, input.limit_length(1.0))
+	# drążek działa względem tego, gdzie patrzy kamera
+	step(delta, input.limit_length(1.0).rotated(-camera_yaw))
 
 
 func step(delta: float, input: Vector2) -> void:
@@ -375,8 +377,17 @@ func _target() -> Vector3:
 
 
 func _move_camera() -> void:
-	camera.position = player.position + Vector3(0, 3.4, 5.0)
-	camera.look_at_from_position(camera.position, player.position + Vector3(0, 1.3, -3.0))
+	var eye := player.position + Vector3(0, 3.4, 5.0).rotated(Vector3.UP, camera_yaw)
+	eye.x = clampf(eye.x, -7.2, 7.2)
+	camera.look_at_from_position(eye, player.position + Vector3(0, 1.3, -3.0).rotated(Vector3.UP, camera_yaw))
+
+
+func look(relative_x: float) -> void:
+	if dialog.visible:
+		return
+	camera_yaw = wrapf(camera_yaw - relative_x * 0.006, -PI, PI)
+	if joystick.value == Vector2.ZERO:
+		player.rotation.y = camera_yaw
 
 
 # ---------- rozmowy i menu ----------
@@ -622,6 +633,8 @@ func _build_hud() -> void:
 	touch.position = Vector2(90, 80)
 	touch.pressed.connect(attack)
 	hit.add_child(touch)
+	joystick.looked.connect(look)
+	joystick.blocked = [hit, talk_button]
 
 	dialog = PanelContainer.new()
 	dialog.set_anchors_preset(Control.PRESET_CENTER)

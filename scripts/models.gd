@@ -17,6 +17,22 @@ static func material(color: Color) -> StandardMaterial3D:
 		var m := StandardMaterial3D.new()
 		m.albedo_color = color
 		m.roughness = 0.95
+		var noise := FastNoiseLite.new()
+		noise.frequency = 0.04
+		noise.fractal_octaves = 5
+		var ramp := Gradient.new()
+		ramp.set_color(0, Color(0.62, 0.62, 0.62))
+		ramp.set_color(1, Color.WHITE)
+		var texture := NoiseTexture2D.new()
+		texture.width = 256
+		texture.height = 256
+		texture.seamless = true
+		texture.noise = noise
+		texture.color_ramp = ramp
+		m.albedo_texture = texture
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = false
+		m.uv1_scale = Vector3.ONE * 0.45
 		_materials[color] = m
 	return _materials[color]
 
