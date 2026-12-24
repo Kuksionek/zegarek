@@ -24,13 +24,15 @@ func _init(main_) -> void:
 
 func _ready() -> void:
 	var head := UI.card(self)
-	UI.label("Ekwipunek", 34, head, UI.GOLD)
+	UI.label("Ekwipunek  •  złom %d" % run.meta.scrap, 30, head, UI.GOLD)
 	var hp := Control.new()
 	hp.custom_minimum_size = Vector2(0, 30)
 	head.add_child(hp)
-	var fill := UI.bar(run.r.hp, run.r.max_hp, Color("7c9a4e"), hp, 30)
+	var max_hp: int = run.r.max_hp if run.active() and run.r.has("max_hp") else run.base_hp() + run.passive("hp")
+	var now_hp: int = run.r.hp if run.active() and run.r.has("hp") else max_hp
+	var fill := UI.bar(now_hp, max_hp, Color("7c9a4e"), hp, 30)
 	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var text := UI.label("Zdrowie %d/%d" % [run.r.hp, run.r.max_hp], 19, hp)
+	var text := UI.label("Zdrowie %d/%d" % [now_hp, max_hp], 19, hp)
 	text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
@@ -49,8 +51,8 @@ func _ready() -> void:
 	var totals := UI.hbox(UI.card(self), 4)
 	_total(totals, "strike", "Atak", _stat("weapon", "Atak"))
 	_total(totals, "guard", "Osłona", _stat("jacket", "Osłona") + run.passive("turn_block"))
-	_total(totals, "bandage", "Zdrowie", run.r.max_hp)
-	var done := UI.button("Gotowe", main.route, self, 90)
+	_total(totals, "bandage", "Zdrowie", max_hp)
+	var done := UI.button("Gotowe", main.leave_equip, self, 90)
 	done.name = "done"
 
 	hero_area.resized.connect(_hero)
@@ -123,7 +125,7 @@ func _box(parent: Node, item: Dictionary, at: Vector2, side: float, edge_color =
 	var color := Color("4d3b29")
 	if not item.is_empty():
 		var def: Dictionary = run.def(item)
-		color = UI.RARITY[def.rarity]
+		color = run.tier(item).color
 		UI.glow(box, Rect2(Vector2.ONE * side * 0.08, Vector2.ONE * side * 0.84), color, 0.5)
 		var icon := UI.picture(Data.icon_path(def.icon), box)
 		icon.position = Vector2(side * 0.13, side * 0.08)
@@ -208,14 +210,44 @@ func equip() -> void:
 	main.redraw_equip()
 
 
-func sell() -> void:
-	if not run.sell(chosen):
+func salvage() -> void:
+	if not run.salvage(chosen):
 		return
 	main.sfx.play("coin")
+	_after_change()
+
+
+func salvage_all() -> void:
+	if run.salvage_worse() == 0:
+		return
+	main.sfx.play("coin")
+	_after_change()
+
+
+func improve(uid: int) -> void:
+	if not run.improve(uid):
+		return
+	main.sfx.play("block")
+	main.save()
+	_picker()
+
+
+func _after_change() -> void:
 	main.save()
 	var rest := run.spare(slot)
+	rest.sort_custom(func(a, b): return run.score(a) > run.score(b))
 	chosen = -1 if rest.is_empty() else rest[0].uid
 	_picker()
+
+
+func _upgrade_button(row: Node, item: Dictionary, name_: String, label: String) -> void:
+	if run.def(item).get("cargo", false):
+		return
+	var full := not run.can_upgrade(item)
+	var text := "%s: maks." % label if full else "%s (%d złomu)" % [label, run.upgrade_cost(item)]
+	var button := UI.button(text, improve.bind(item.uid), row, 70, not full and run.meta.scrap >= run.upgrade_cost(item))
+	button.name = name_
+	button.add_theme_font_size_override("font_size", 18)
 
 
 func close() -> void:
@@ -235,6 +267,11 @@ func _picker() -> void:
 	_compare(box, current, other)
 
 	var rest := run.spare(slot)
+	var tools := UI.hbox(box, 10)
+	if not current.is_empty():
+		_upgrade_button(tools, current, "up_worn", "Ulepsz noszone")
+	if not other.is_empty():
+		_upgrade_button(tools, other, "up_new", "Ulepsz nowe")
 	if rest.is_empty():
 		if slot != "package":
 			UI.label("Nic więcej do tego miejsca. Szukaj po walkach, w skrytkach i u handlarzy.", 20, box, Color("a89f86"))
@@ -262,8 +299,10 @@ func _picker() -> void:
 		var wear := UI.button("Załóż", equip, row, 90)
 		wear.name = "equip"
 		wear.size_flags_stretch_ratio = 2.0
-		var sale := UI.button("Sprzedaj %d" % run.sell_value(other), sell, row, 90)
-		sale.name = "sell"
+		var sale := UI.button("Na złom +%d" % run.salvage_value(other), salvage, row, 90)
+		sale.name = "salvage"
+	if not rest.is_empty():
+		UI.button("Rozbierz wszystkie słabsze", salvage_all, box, 66).name = "salvage_all"
 	var back := UI.button("Zamknij", close, box, 76)
 	back.name = "close"
 
@@ -272,14 +311,18 @@ func _card(row: Node, item: Dictionary, tag: String, color: Color) -> void:
 	var column := UI.vbox(row, 2)
 	UI.label(tag, 19, column, color, false)
 	var holder := Control.new()
-	holder.custom_minimum_size = Vector2(250, 250)
+	holder.custom_minimum_size = Vector2(230, 230)
 	column.add_child(holder)
-	_box(holder, item, Vector2.ZERO, 250)
+	_box(holder, item, Vector2(20, 0), 210)
 	var name_ := "nic"
 	if not item.is_empty():
-		name_ = run.def(item).name + "+".repeat(int(item.up))
+		name_ = run.def(item).name + (" +%d" % item.up if int(item.up) > 0 else "")
 	var label := UI.label(name_, 21, column, UI.PALE)
 	label.custom_minimum_size = Vector2(250, 0)
+	if not item.is_empty():
+		var tier: Dictionary = run.tier(item)
+		var grade := UI.label(tier.name, 19, column, tier.color.lightened(0.2))
+		grade.custom_minimum_size = Vector2(250, 0)
 
 
 ## Tabelka na papierze: masz / cecha / nowe, zielone lepsze, czerwone gorsze.

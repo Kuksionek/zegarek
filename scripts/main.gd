@@ -1,7 +1,8 @@
 ## Ekrany poza walką: poczta, mapa kursu, łupy, zdarzenia, obóz, handlarz i ekwipunek.
 extends Control
 
-var save_path := "user://save5.json"
+var save_path := "user://save6.json"
+var equip_from_hub := false
 var run := Run.new()
 var screen := ""
 var speed := 1.0
@@ -21,7 +22,7 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	run.load_from(save_path)
 	if not save_path.is_empty() and not FileAccess.file_exists(save_path):
-		run.load_from("user://save4.json")  # znaczki i ulepszenia ze starszej wersji
+		run.load_from("user://save5.json" if FileAccess.file_exists("user://save5.json") else "user://save4.json")
 	theme = UI.theme()
 	background = TextureRect.new()
 	background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -35,6 +36,7 @@ func _ready() -> void:
 		margin.add_theme_constant_override("margin_" + side, 18)
 	margin.add_theme_constant_override("margin_top", 40)
 	margin.add_theme_constant_override("margin_bottom", 18)
+	run.outfit()
 	sfx = Sfx.new()
 	sfx.enabled = run.meta.sound
 	add_child(sfx)
@@ -164,31 +166,175 @@ func give_up() -> void:
 # ---------- poczta ----------
 
 func show_hub() -> void:
-	_open("hub", "post", 0.25)
-	UI.label("OSTATNI KURIER", 50, page, UI.GOLD)
-	UI.label("Znaczki: %d   •   Doręczone kursy: %d" % [run.meta.stamps, run.meta.wins], 22, page)
+	_open("hub", "post", 0.3)
+	UI.label("OSTATNI KURIER", 46, page, UI.GOLD)
+	var card := UI.card(page)
+	UI.label("Kurier, poziom %d" % run.meta.level, 26, card, UI.GOLD)
+	var bar := Control.new()
+	bar.custom_minimum_size = Vector2(0, 28)
+	card.add_child(bar)
+	var fill := UI.bar(run.meta.xp, run.xp_needed(), Color("8b6fa8"), bar, 28)
+	fill.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var text := UI.label("Doświadczenie %d/%d" % [run.meta.xp, run.xp_needed()], 17, bar)
+	text.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UI.label("Znaczki %d  •  Złom %d  •  Najdalsza strefa %d/%d" % [run.meta.stamps, run.meta.scrap, run.meta.zone_max, Data.MAX_ZONE], 19, card)
+	if run.meta.choices > 0:
+		UI.button("Nowa umiejętność do wyboru! (%d)" % run.meta.choices, show_skills, page, 90).name = "skills_new"
 	UI.spacer(page)
 	if run.active() and run.r.pending.kind != "end":
-		UI.button("Wróć na trasę (%s)" % Data.DISTRICTS[run.r.district].name, route, page, 110).name = "resume_run"
+		UI.button("Wróć na trasę (strefa %d)" % run.zone(), route, page, 110).name = "resume_run"
 		UI.button("Porzuć kurs", func(): confirm("Na pewno porzucić ten kurs?", "Porzucam", give_up), page, 70).name = "abandon"
 	else:
 		var go := UI.button("Nowy kurs", show_contracts, page, 120)
 		go.name = "new_run"
 		go.add_theme_font_size_override("font_size", 36)
-	var row := UI.hbox(page, 10)
-	UI.button("Ulepszenia", show_unlocks, row, 90).name = "unlocks"
-	UI.button("Listy (%d/%d)" % [run.meta.letters, Data.LETTERS.size()], show_letters, row, 90).name = "letters"
-	var row2 := UI.hbox(page, 10)
-	UI.button("Jak grać", show_help, row2, 76).name = "help"
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	page.add_child(grid)
+	for entry in [["gear", "Ekwipunek", gear_from_hub], ["forge", "Kuźnia", show_forge], ["base", "Rozbudowa poczty", show_base],
+			["skills", "Umiejętności", show_skills], ["letters", "Listy (%d/%d)" % [run.meta.letters, Data.LETTERS.size()], show_letters],
+			["help", "Jak grać", show_help]]:
+		var button := UI.button(entry[1], entry[2], grid, 86)
+		button.name = entry[0]
+		button.custom_minimum_size = Vector2(337, 86)
 	UI.button("Dźwięk: %s" % ("tak" if sfx.enabled else "nie"), func():
 		toggle_sound()
-		show_hub(), row2, 76).name = "sound"
+		show_hub(), page, 66).name = "sound"
+
+
+func gear_from_hub() -> void:
+	equip_from_hub = true
+	redraw_equip()
+
+
+func _scroll_list() -> VBoxContainer:
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	page.add_child(scroll)
+	var list := UI.vbox(scroll, 10)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return list
+
+
+func _side_button(row: Node, text: String, action: Callable, name_: String, enabled: bool) -> Button:
+	var button := UI.button(text, action, row, 70, enabled)
+	button.name = name_
+	button.size_flags_horizontal = Control.SIZE_SHRINK_END
+	button.custom_minimum_size = Vector2(150, 70)
+	return button
+
+
+func show_base() -> void:
+	_open("base", "post", 0.75)
+	UI.label("Rozbudowa poczty", 34, page, UI.GOLD)
+	UI.label("Znaczki: %d" % run.meta.stamps, 22, page)
+	var list := _scroll_list()
+	for id in Data.BUILDINGS:
+		var data: Dictionary = Data.BUILDINGS[id]
+		var row := UI.hbox(UI.card(list), 10)
+		var side := UI.vbox(row, 0)
+		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		UI.label("%s  %d/%d" % [data.name, run.building(id), data.max], 23, side, UI.GOLD)
+		UI.label(data.text, 17, side)
+		var full: bool = run.building(id) >= data.max
+		_side_button(row, "Pełny" if full else "%d zn." % run.building_cost(id), build.bind(id), "build_" + id,
+			not full and run.meta.stamps >= run.building_cost(id))
+	UI.button("Wróć", show_hub, page).name = "back"
+
+
+func build(id: String) -> void:
+	if run.build(id):
+		sfx.play("coin")
+		save()
+		show_base()
+
+
+func show_skills() -> void:
+	_open("skills", "post", 0.75)
+	UI.label("Umiejętności", 36, page, UI.GOLD)
+	var list := _scroll_list()
+	var offer := run.skill_offer()
+	if not offer.is_empty():
+		UI.label("Wybierz jedną:", 24, list)
+		for id in offer:
+			_skill_row(list, id, true)
+		UI.label("Masz już:", 20, list, Color("a89f86"))
+	else:
+		UI.label("Nową wybierzesz po awansie na następny poziom.", 20, list)
+	for id in run.meta.skills:
+		_skill_row(list, id, false)
+	UI.button("Wróć", show_hub, page).name = "back"
+
+
+func _skill_row(list: Node, id: String, choosing: bool) -> void:
+	var data: Dictionary = Data.SKILLS[id]
+	var row := UI.hbox(UI.card(list), 10)
+	UI.picture("res://art/skills/%s.png" % data.icon, row, Vector2(76, 76))
+	var side := UI.vbox(row, 0)
+	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UI.label("%s  %d/%d" % [data.name, int(run.meta.skills.get(id, 0)), data.max], 22, side, UI.GOLD)
+	UI.label(data.text, 17, side)
+	if choosing:
+		_side_button(row, "Biorę", learn.bind(id), "skill_" + id, true)
+
+
+func learn(id: String) -> void:
+	if run.learn(id):
+		sfx.play("win")
+		save()
+		show_skills()
+
+
+func show_forge() -> void:
+	_open("forge", "depot", 0.75)
+	UI.label("Kuźnia  •  złom %d" % run.meta.scrap, 32, page, UI.GOLD)
+	UI.label("Trzy rzeczy z tego samego miejsca i o tej samej rzadkości dają jedną o stopień lepszą. Teraz do: %s." % Data.TIERS[run.forge_cap()].name, 19, page)
+	var list := _scroll_list()
+	var groups := run.forge_groups()
+	if groups.is_empty():
+		UI.label("Nie masz jeszcze trzech pasujących rzeczy w torbie. Ruszaj w trasę.", 22, list)
+	for group in groups:
+		var next: Dictionary = Data.TIERS[group.q + 1]
+		var card := UI.card(list)
+		UI.label("%s: %s (%d)  →  %s" % [Data.SLOTS[group.slot], Data.TIERS[group.q].name, group.count, next.name], 22, card, next.color.lightened(0.2))
+		var row := UI.hbox(card, 10)
+		for item in group.items:
+			var icon := UI.picture(Data.icon_path(run.def(item).icon), row, Vector2(90, 90))
+			icon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_side_button(row, "Połącz\n%d złomu" % run.forge_cost(group.q), forge.bind(group.slot, group.q), "forge_%s_%d" % [group.slot, group.q],
+			run.meta.scrap >= run.forge_cost(group.q))
+	UI.button("Wróć", show_hub, page).name = "back"
+
+
+func forge(slot: String, q: int) -> void:
+	var uid := run.forge(slot, q)
+	if uid < 0:
+		return
+	sfx.play("big")
+	flash(Color(1, 0.8, 0.4, 0.6))
+	save()
+	show_forge()
+	var item := run.item_by_uid(uid)
+	var box := window()
+	UI.label("%s: %s" % [run.tier(item).name, run.def(item).name], 30, box, run.tier(item).color.lightened(0.2))
+	var icon := UI.picture(Data.icon_path(run.def(item).icon), box, Vector2(200, 200))
+	icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	UI.label(BagView.describe(run, item), 20, box)
+	if not item.on:
+		UI.button("Załóż", func():
+			run.equip(uid)
+			save()
+			show_forge(), box).name = "yes"
+	UI.button("Dobrze", close_overlay, box).name = "no"
 
 
 func show_help() -> void:
 	var box := window()
 	UI.label("Jak grać", 34, box, UI.GOLD)
-	UI.label("Zabierasz ładunek i idziesz przez trzy dzielnice. Zdrowie nie odnawia się samo, więc wybieraj drogę z głową. Śmierć kończy kurs, ale znaczki i listy zostają.", 22, box)
+	UI.label("Zabierasz ładunek i idziesz przez trzy dzielnice. Zdobyty sprzęt i poziom zostają na zawsze, nawet gdy zginiesz. Wygrana otwiera następną, trudniejszą strefę z lepszymi łupami. Trzy słabsze rzeczy połączysz w Kuźni w lepszą.", 22, box)
 	UI.label(help_text(), 22, box)
 	UI.label("W ekwipunku dotknij miejsca (czapka, broń, obroża...), żeby zmienić rzecz i porównać statystyki. Zielony wykrzyknik: masz coś lepszego. Tykającą paczkę możesz otworzyć tylko raz (kość 6).", 22, box)
 	UI.button("Jasne", close_overlay, box).name = "resume"
@@ -197,6 +343,16 @@ func show_help() -> void:
 func show_contracts() -> void:
 	_open("contracts", "post", 0.7)
 	UI.label("Wybierz zlecenie", 38, page, UI.GOLD)
+	var zone_row := UI.hbox(page, 10)
+	var less := UI.button("‹", change_zone.bind(-1), zone_row, 70, run.meta.zone > 1)
+	less.name = "zone_less"
+	var z := UI.label("Strefa %d\nwrogowie x%s, łupy: %s" % [run.meta.zone, String.num(run.zone_hp(), 1).replace(".", ","), Data.TIERS[mini(10, int((run.meta.zone - 1) / 6.5))].name.to_lower()], 21, zone_row, UI.PALE)
+	z.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var more := UI.button("›", change_zone.bind(1), zone_row, 70, run.meta.zone < run.meta.zone_max)
+	more.name = "zone_more"
+	for button in [less, more]:
+		button.size_flags_horizontal = Control.SIZE_SHRINK_END
+		button.custom_minimum_size = Vector2(90, 70)
 	for id in Data.CONTRACTS:
 		var contract: Dictionary = Data.CONTRACTS[id]
 		var item: Dictionary = Data.ITEMS[contract.item]
@@ -211,6 +367,12 @@ func show_contracts() -> void:
 		UI.button("Biorę", start.bind(id), side, 70).name = "take_" + id
 	UI.spacer(page)
 	UI.button("Wróć", show_hub, page).name = "back"
+
+
+func change_zone(step: int) -> void:
+	run.meta.zone = clampi(run.meta.zone + step, 1, run.meta.zone_max)
+	save()
+	show_contracts()
 
 
 func start(contract: String) -> void:
@@ -229,33 +391,6 @@ func story(text: String) -> void:
 	UI.button("Ruszam", show_map, box, 90).name = "go"
 
 
-func show_unlocks() -> void:
-	_open("unlocks", "post", 0.75)
-	UI.label("Ulepszenia  •  znaczki: %d" % run.meta.stamps, 30, page, UI.GOLD)
-	for id in Data.UNLOCKS:
-		var unlock: Dictionary = Data.UNLOCKS[id]
-		var row := UI.hbox(UI.card(page), 10)
-		var side := UI.vbox(row, 0)
-		side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		UI.label(unlock.name, 23, side, UI.GOLD)
-		UI.label(unlock.text, 17, side)
-		var owned := run.has_unlock(id)
-		var button := UI.button("Masz" if owned else str(unlock.cost), buy_unlock.bind(id), row, 66,
-			not owned and run.meta.stamps >= unlock.cost)
-		button.name = "unlock_" + id
-		button.size_flags_horizontal = Control.SIZE_SHRINK_END
-		button.custom_minimum_size = Vector2(130, 66)
-	UI.spacer(page)
-	UI.button("Wróć", show_hub, page).name = "back"
-
-
-func buy_unlock(id: String) -> void:
-	if run.buy_unlock(id):
-		sfx.play("coin")
-		save()
-		show_unlocks()
-
-
 func show_letters() -> void:
 	_open("letters", "post", 0.75)
 	UI.label("Listy mentorki", 36, page, UI.GOLD)
@@ -265,9 +400,9 @@ func show_letters() -> void:
 	page.add_child(scroll)
 	var list := UI.vbox(scroll, 10)
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	for i in Data.LETTERS.size():
+	for i in mini(run.meta.letters + 1, Data.LETTERS.size()):
 		var box := UI.card(list, "paper")
-		var text := UI.label(Data.LETTERS[i] if i < run.meta.letters else "List %d: jeszcze nie znaleziony." % (i + 1), 21, box, UI.INK)
+		var text := UI.label(Data.LETTERS[i] if i < run.meta.letters else "List %d: wygraj kurs w strefie %d." % [i + 1, run.meta.zone_max], 21, box, UI.INK)
 		text.add_theme_constant_override("outline_size", 0)
 	UI.button("Wróć", show_hub, page).name = "back"
 
@@ -419,7 +554,7 @@ func show_reward() -> void:
 	header()
 	UI.label(data.title, 38, page, UI.GOLD)
 	if data.tokens > 0:
-		UI.label("+%d żetonów" % data.tokens, 22, page)
+		UI.label("+%d żetonów  •  +%d doświadczenia" % [data.tokens, data.get("xp", 0)], 22, page)
 	if not data.talismans.is_empty():
 		UI.label("Wybierz talizman", 26, page)
 		for id in data.talismans:
@@ -436,8 +571,8 @@ func show_reward() -> void:
 			button.custom_minimum_size = Vector2(130, 70)
 	elif not data.items.is_empty():
 		UI.label("Wybierz jeden łup", 26, page)
-		for id in data.items:
-			_item_offer(id, "Biorę", take.bind(id), "take_" + id)
+		for i in data.items.size():
+			_item_offer(data.items[i], "Biorę", take.bind(i), "take%d" % i)
 	UI.spacer(page)
 	var row := UI.hbox(page, 10)
 	UI.button("Ekwipunek", show_bag, row, 90).name = "bag"
@@ -453,44 +588,50 @@ func take_talisman(id: String) -> void:
 	show_reward()
 
 
-func _item_offer(id: String, verb: String, action: Callable, name_: String, enabled := true) -> void:
-	var item: Dictionary = Data.ITEMS[id]
+func _item_offer(item: Dictionary, verb: String, action: Callable, name_: String, enabled := true) -> void:
+	var def: Dictionary = run.def(item)
+	var tier: Dictionary = run.tier(item)
 	var row := UI.hbox(UI.card(page), 12)
-	UI.picture(Data.icon_path(item.icon), row, Vector2(100, 100))
-	var side := UI.vbox(row, 2)
+	var frame := Control.new()
+	frame.custom_minimum_size = Vector2(100, 100)
+	row.add_child(frame)
+	UI.glow(frame, Rect2(0, 0, 100, 100), tier.color, 0.65)
+	var icon := UI.picture(Data.icon_path(def.icon), frame)
+	icon.size = Vector2(100, 100)
+	var side := UI.vbox(row, 1)
 	side.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	UI.label(item.name, 22, side, UI.RARITY[item.rarity].lightened(0.3))
-	var probe := {"id": id, "up": 0, "uid": -1, "on": false}
-	var text := BagView.describe(run, probe)
-	UI.label(text.trim_prefix(item.name).trim_prefix(":").strip_edges(), 17, side)
-	var current := run.worn(item.slot)
-	var better: bool = current.is_empty() or run.score(probe) > run.score(current) + 0.5
-	var verdict := "▲ lepsze" if better else ("▼ słabsze" if run.score(probe) < run.score(current) - 0.5 else "podobne")
-	UI.label("%s  •  %s" % [Data.SLOTS[item.slot], verdict], 17, side, UI.GREEN if better else Color("c9a58a"))
+	UI.label(def.name, 22, side, tier.color.lightened(0.25))
+	var text := BagView.describe(run, item)
+	UI.label(text.trim_prefix(def.name).trim_prefix(":").strip_edges(), 16, side)
+	if not item.aff.is_empty():
+		var extra: Array = item.aff.keys().map(func(k): return "%s +%d" % [Run.STAT_NAMES[k], item.aff[k]])
+		UI.label("Premie: " + ", ".join(extra), 16, side, UI.BLUE)
+	var current := run.worn(def.slot)
+	var better: bool = current.is_empty() or run.score(item) > run.score(current) + 0.5
+	var verdict := "▲ lepsze" if better else ("▼ słabsze" if run.score(item) < run.score(current) - 0.5 else "podobne")
+	UI.label("%s (%s)  •  %s" % [Data.SLOTS[def.slot], tier.name.to_lower(), verdict], 17, side, UI.GREEN if better else Color("c9a58a"))
 	var button := UI.button(verb, action, row, 70, enabled)
 	button.name = name_
 	button.size_flags_horizontal = Control.SIZE_SHRINK_END
-	button.custom_minimum_size = Vector2(130, 70)
+	button.custom_minimum_size = Vector2(120, 70)
 
 
 ## Po zdobyciu rzeczy: od razu pytamy, czy ją założyć.
 func offer_wear(uid: int, after: Callable) -> void:
 	var item := run.item_by_uid(uid)
-	if item.on or run.score(item) <= run.score(run.worn(run.def(item).slot)) + 0.5:
-		after.call()
-		return
 	after.call()
-	confirm("%s jest lepsze niż to, co masz na sobie.\nZałożyć teraz?" % run.def(item).name, "Zakładam", func():
+	if item.is_empty() or item.on or run.score(item) <= run.score(run.worn(run.def(item).slot)) + 0.5:
+		return
+	confirm("%s (%s) jest lepsze niż to, co masz na sobie.\nZałożyć teraz?" % [run.def(item).name, run.tier(item).name.to_lower()], "Zakładam", func():
 		run.equip(uid)
 		sfx.play("place")
 		save()
 		after.call())
 
 
-func take(id: String) -> void:
-	var uid := run.add_item(id)
+func take(index: int) -> void:
+	var uid := run.take(index)
 	sfx.play("coin")
-	run.r.pending.items = []
 	save()
 	offer_wear(uid, show_reward)
 
@@ -555,14 +696,14 @@ func rest() -> void:
 
 func show_upgrade() -> void:
 	var box := window()
-	UI.label("Co ulepszyć? (+3 do działania)", 28, box, UI.GOLD)
+	UI.label("Co ulepszyć za darmo? (+1 poziom)", 28, box, UI.GOLD)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	box.add_child(grid)
-	for item in run.r.bag:
+	for item in run.worn_items():
 		if not run.can_upgrade(item):
 			continue
-		var button := UI.button(run.def(item).name + "+".repeat(int(item.up)), upgrade.bind(item.uid), grid, 100)
+		var button := UI.button("%s +%d" % [run.def(item).name, item.up], upgrade.bind(item.uid), grid, 100)
 		button.name = "up_%d" % item.uid
 		button.icon = load(Data.icon_path(run.def(item).icon))
 		button.expand_icon = true
@@ -584,9 +725,8 @@ func show_trader() -> void:
 	header()
 	UI.label("Handlarz", 34, page, UI.GOLD)
 	for i in data.items.size():
-		var id: String = data.items[i]
-		var price: int = Data.PRICES[Data.ITEMS[id].rarity]
-		_item_offer(id, str(price), buy.bind(i), "buy%d" % i, run.r.tokens >= price)
+		var price := run.price(data.items[i])
+		_item_offer(data.items[i], str(price), buy.bind(i), "buy%d" % i, run.r.tokens >= price)
 	for id in data.talisman:
 		var talisman: Dictionary = Data.TALISMANS[id]
 		UI.button("Talizman: %s (%s)  •  70" % [talisman.name, talisman.text], buy_talisman, page, 90,
@@ -614,7 +754,7 @@ func buy_talisman() -> void:
 
 
 func buy(index: int) -> void:
-	var uid: int = run.r.uid
+	var uid: int = run.meta.uid
 	if run.buy_item(index):
 		sfx.play("coin")
 		save()
@@ -631,6 +771,7 @@ func service(kind: String) -> void:
 # ---------- ekwipunek ----------
 
 func show_bag() -> void:
+	equip_from_hub = false
 	redraw_equip()
 
 
@@ -641,6 +782,13 @@ func redraw_equip() -> void:
 	view.name = "equip_view"
 	view.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	page.add_child(view)
+
+
+func leave_equip() -> void:
+	if equip_from_hub:
+		show_hub()
+	else:
+		route()
 
 
 ## Wysuwane od dołu okno na cały ekran (wybór rzeczy).
@@ -677,10 +825,14 @@ func show_end() -> void:
 		var ending := "Paczka przestaje tykać. Na papierze pojawia się Twoje imię." if data.sealed else "Złamana pieczęć wciąż dymi. Cokolwiek było w środku, pomogło Ci dojść. Teraz idzie za Tobą."
 		UI.label(ending, 24, box)
 		UI.label("Ładunek: %d/3, zapłata %d znaczków." % [data.cargo_hp, data.pay], 22, box)
+		if data.unlocked:
+			UI.label("Otwarta strefa %d. Mocniejsi wrogowie, lepsze łupy." % (data.zone + 1), 24, box, UI.GREEN)
+		if data.letter >= 0:
+			UI.label("Nowy list od mentorki (%d/%d). Przeczytasz go na poczcie." % [data.letter + 1, Data.LETTERS.size()], 21, box, UI.BLUE)
 	else:
 		UI.label("KURS PRZERWANY", 44, box, UI.RED)
-		UI.label("Burek dowlókł Cię na pocztę. Hieronim kręci głową: „Następnym razem inną drogą.”", 24, box)
-	UI.label("+%d znaczków" % data.stamps, 30, box, UI.GOLD)
+		UI.label("Burek dowlókł Cię na pocztę. Sprzęt i doświadczenie zostają. Ulepsz je i spróbuj jeszcze raz.", 24, box)
+	UI.label("+%d znaczków  •  +%d złomu  •  %d nowych rzeczy" % [data.stamps, data.scrap, data.found], 24, box, UI.GOLD)
 	UI.button("Na pocztę", leave_end, box, 90).name = "hub"
 
 

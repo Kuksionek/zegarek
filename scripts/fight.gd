@@ -36,12 +36,12 @@ func begin(kinds: Array, type: String) -> void:
 func _make(kind: String) -> Dictionary:
 	var base: Dictionary = Data.ENEMIES[kind]
 	var district: Dictionary = Data.DISTRICTS[run.r.district]
-	var hp: float = base.hp * district.hp * (1.0 + run.meta.level * 0.08)
+	var hp: float = base.hp * district.hp * run.zone_hp()
 	if run.r.contract == "czarna" and run.r.cargo_hp > 0:
 		hp *= 1.15
 	return {"kind": kind, "hp": int(hp), "max": int(hp), "block": 0, "bleed": 0, "str": run.r.curse_str,
 		"i": 0 if base.moves.size() > 4 else run.rng.randi() % base.moves.size(), "stun": false, "weak": false,
-		"took": 0, "locks": []}
+		"took": 0, "locks": [], "boss": kind in ["brute", "diver", "toll"], "rage": false}
 
 
 # ---------- zapytania ----------
@@ -61,10 +61,14 @@ func hit_value(enemy: Dictionary) -> int:
 	if not m.t in ["atk", "heavy", "dog", "lock"]:
 		return 0
 	var district: Dictionary = Data.DISTRICTS[run.r.district]
-	var value: int = roundi(m.n * district.dmg * (1.0 + run.meta.level * 0.08)) + enemy.str
+	var value: int = roundi(m.n * district.dmg * run.zone_dmg()) + enemy.str
 	if enemy.weak:
 		value = int(value * 0.65)
 	return value
+
+
+func steal_limit(enemy: Dictionary) -> int:
+	return roundi(move(enemy).n * run.zone_hp())
 
 
 func intent(enemy: Dictionary) -> Dictionary:
@@ -92,8 +96,8 @@ func intent(enemy: Dictionary) -> Dictionary:
 			return {"text": "Chwyt %d" % hit, "warn": true,
 				"help": "Atakuje i zablokuje Ci przedmiot oznaczony na czerwono w następnej turze."}
 		"steal":
-			return {"text": "KRADZIEŻ <%d" % m.n, "warn": true,
-				"help": "Zadaj mu w tej turze %d obrażeń, inaczej uszkodzi ładunek (lub zabierze żetony)." % m.n}
+			return {"text": "KRADZIEŻ <%d" % steal_limit(enemy), "warn": true,
+				"help": "Zadaj mu w tej turze %d obrażeń, inaczej uszkodzi ładunek (lub zabierze żetony)." % steal_limit(enemy)}
 		"dog":
 			return {"text": "Na Burka %d" % hit, "warn": true, "help": "Uderzy, a Burek straci następną kość."}
 		"summon":
@@ -152,6 +156,8 @@ func can_use(die: int, uid: int) -> bool:
 ## Wartość efektu przedmiotu dla danej kości, z premiami.
 func amount(item: Dictionary, effect: Array, value: int) -> int:
 	var total: int = value * effect[1] + effect[2]
+	if effect[0] in ["dmg", "aoe", "block", "heal", "bleed", "thorns"]:
+		total = roundi(total * run.power(item))
 	if effect[0] in ["dmg", "aoe", "block", "heal", "bleed"]:
 		total += run.bonus(item)
 	if effect[0] == "dmg" and run.has_talisman("licznik") and not s.weapon_used:
@@ -166,7 +172,6 @@ func amount(item: Dictionary, effect: Array, value: int) -> int:
 func _snapshot() -> void:
 	history.append(run.r.fight.duplicate(true))
 	history[-1]["_hp"] = run.r.hp
-	history[-1]["_bag"] = run.r.bag.duplicate(true)
 	history[-1]["_sealed"] = run.r.sealed
 
 
@@ -179,10 +184,9 @@ func undo() -> bool:
 		return false
 	var past: Dictionary = history.pop_back()
 	run.r.hp = past._hp
-	run.r.bag = past._bag
 	run.recalc()
 	run.r.sealed = past._sealed
-	for key in ["_hp", "_bag", "_sealed"]:
+	for key in ["_hp", "_sealed"]:
 		past.erase(key)
 	run.r.fight = past
 	return true
@@ -242,12 +246,10 @@ func use(die: int, uid: int, target: int) -> Array:
 				_add_die(value, true)
 				events.append({"type": "die", "on": "dog", "text": "Hau!"})
 	_after_die(events, value)
+	_phase(events)
 	if item.id == "paczka":
 		run.r.sealed = false
-		run.remove_item(uid)
 		events.append({"type": "seal", "on": "hero", "text": "PIECZĘĆ PĘKA"})
-	elif def.get("consume", false):
-		run.remove_item(uid)
 	_check()
 	return events
 
@@ -282,6 +284,7 @@ func dog(die: int, action: String, target: int) -> Array:
 			s.enemies[target].weak = true
 			events.append({"type": "text", "on": target, "text": "Spłoszony"})
 	_after_die(events, value)
+	_phase(events)
 	_check()
 	return events
 
@@ -323,6 +326,17 @@ func _damage(events: Array, who: String, target: int, value: int) -> void:
 	enemy.took += through
 	events.append({"type": "hit", "who": who, "on": target, "v": through,
 		"text": "-%d" % through if through > 0 else "Zablokowane", "kill": enemy.hp <= 0})
+
+
+## Boss poniżej połowy zdrowia wpada w szał: osłona i mocniejsze ciosy.
+func _phase(events: Array) -> void:
+	for i in s.enemies.size():
+		var enemy: Dictionary = s.enemies[i]
+		if enemy.get("boss", false) and not enemy.rage and enemy.hp > 0 and enemy.hp * 2 <= enemy.max:
+			enemy.rage = true
+			enemy.str += roundi(4 * run.zone_dmg())
+			enemy.block += roundi(enemy.max * 0.08)
+			events.append({"type": "block", "on": i, "text": "SZAŁ!"})
 
 
 func _check() -> void:
@@ -416,7 +430,7 @@ func end_turn() -> Array:
 				enemy.str += m.n
 				events.append({"type": "text", "on": i, "text": "Siła +%d" % m.n})
 			"steal":
-				if enemy.took < m.n and not enemy.weak:
+				if enemy.took < steal_limit(enemy) and not enemy.weak:
 					if run.r.cargo_hp > 0:
 						run.damage_cargo(-1)
 						events.append({"type": "text", "on": "hero", "text": "Ładunek uszkodzony!"})
@@ -441,7 +455,7 @@ func end_turn() -> Array:
 	if s.result == "":
 		if s.turn >= 7:
 			for enemy in s.enemies:
-				enemy.str += 2
+				enemy.str += roundi(2 * run.zone_dmg())
 			events.append({"type": "text", "on": "hero", "text": "Mgła gęstnieje!"})
 		_new_turn()
 		_plan_locks()

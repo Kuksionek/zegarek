@@ -20,9 +20,6 @@ static func score(run: Run, fight: Fight) -> float:
 	for d in fight.s.dice:
 		if not d.used:
 			total += 2.0
-	for item in run.r.bag:
-		if run.def(item).get("consume", false):
-			total += 14.0
 	return total
 
 
@@ -68,11 +65,41 @@ static func turn(run: Run, fight: Fight) -> void:
 		fight.end_turn()
 
 
-static func take(run: Run, id: String) -> bool:
-	var item := run.item_by_uid(run.add_item(id))
-	if not item.on and run.score(item) > run.score(run.worn(run.def(item).slot)) + 0.5:
-		run.equip(item.uid)
-	return true
+## Zakłada najlepsze rzeczy, łączy w kuźni, ulepsza i buduje: to, co robi gracz na poczcie.
+static func tend(run: Run) -> void:
+	for round_ in 40:
+		var groups := run.forge_groups()
+		if groups.is_empty() or run.forge(groups[0].slot, groups[0].q) < 0:
+			break
+	for slot in Data.SLOTS:
+		var list := run.spare(slot)
+		list.sort_custom(func(a, b): return run.score(a) > run.score(b))
+		if not list.is_empty() and (run.worn(slot).is_empty() or run.score(list[0]) > run.score(run.worn(slot))):
+			run.equip(list[0].uid)
+	while run.meta.choices > 0:
+		var offer := run.skill_offer()
+		if offer.is_empty():
+			break
+		run.learn(offer[run.rng.randi() % offer.size()])
+	var built := true
+	while built:
+		built = false
+		for id in ["kuznia", "warsztat", "lazaret", "buda", "zwiad", "magazyn"]:
+			if run.build(id):
+				built = true
+	for round_ in 200:
+		var best := {}
+		for item in run.worn_items():
+			if run.can_upgrade(item) and (best.is_empty() or run.upgrade_cost(item) < run.upgrade_cost(best)):
+				best = item
+		if best.is_empty() or not run.improve(best.uid):
+			break
+
+
+static func wear(run: Run, uid: int) -> void:
+	var item := run.item_by_uid(uid)
+	if not item.is_empty() and not item.on and run.score(item) > run.score(run.worn(run.def(item).slot)) + 0.5:
+		run.equip(uid)
 
 
 ## Gra cały kurs. Zwraca statystyki.
@@ -117,10 +144,12 @@ static func play(run: Run, contract: String, log_: Dictionary) -> bool:
 				if not run.r.pending.talismans.is_empty():
 					run.add_talisman(run.r.pending.talismans[0])
 				var items: Array = run.r.pending.items.duplicate()
-				items.sort_custom(func(a, b): return Data.ITEMS[a].rarity > Data.ITEMS[b].rarity)
-				for id in items:
-					if take(run, id):
-						break
+				var best := 0
+				for i in items.size():
+					if run.score(items[i]) > run.score(items[best]):
+						best = i
+				if not items.is_empty():
+					wear(run, run.take(best))
 				run.leave_reward()
 			"event":
 				var event: Dictionary = Data.EVENTS[run.r.pending.id]
@@ -140,10 +169,8 @@ static func play(run: Run, contract: String, log_: Dictionary) -> bool:
 				if run.r.hp < run.r.max_hp * 0.6:
 					run.buy_service("heal")
 				for i in range(run.r.pending.items.size() - 1, -1, -1):
-					var uid: int = run.r.uid
+					var uid: int = run.meta.uid
 					if run.buy_item(i):
-						var item := run.item_by_uid(uid)
-						if not item.on and run.score(item) > run.score(run.worn(run.def(item).slot)) + 0.5:
-							run.equip(uid)
+						wear(run, uid)
 				run.r.pending = {"kind": "map"}
 	return run.r.pending.get("won", false)

@@ -25,7 +25,7 @@ const ITEMS := {
 	"drut": {"name": "Drut kolczasty", "slot": "weapon", "icon": "wire", "req": "even", "fx": [["dmg", 1, 2], ["bleed", 1, 1]], "uses": 2, "tags": ["weapon"], "rarity": 1},
 	"rekawica": {"name": "Żelazna rękawica", "slot": "weapon", "icon": "@fist", "req": "low", "fx": [["dmg", 2, 4], ["block", 1, 1]], "uses": 2, "tags": ["weapon"], "rarity": 1},
 	"siekiera": {"name": "Siekiera strażacka", "slot": "weapon", "icon": "weapon_2", "req": "high", "fx": [["dmg", 3, 2]], "uses": 2, "tags": ["weapon"], "rarity": 2},
-	"rewolwer": {"name": "Rewolwer", "slot": "weapon", "icon": "revolver", "req": "any", "fx": [["dmg", 2, 8]], "uses": 2, "tags": ["weapon"], "rarity": 2, "locked": true},
+	"rewolwer": {"name": "Rewolwer", "slot": "weapon", "icon": "revolver", "req": "any", "fx": [["dmg", 2, 8]], "uses": 2, "tags": ["weapon"], "rarity": 2},
 	# bluzy
 	"kurtka": {"name": "Kurtka kuriera", "slot": "jacket", "icon": "jacket_0", "req": "any", "fx": [["block", 1, 2]], "rarity": 0, "pool": false},
 	"opony": {"name": "Bluza z opon", "slot": "jacket", "icon": "jacket_1", "req": "low", "fx": [["block", 0, 10], ["thorns", 0, 4]], "passive": {"hp": 6}, "rarity": 1},
@@ -52,16 +52,16 @@ const ITEMS := {
 	"tarcza": {"name": "Tarcza z blachy", "slot": "gadget", "icon": "@guard", "req": "any", "fx": [["block", 1, 3]], "rarity": 0},
 	"latarka": {"name": "Latarka", "slot": "gadget", "icon": "flashlight", "req": "any", "fx": [["plus", 0, 1]], "uses": 2, "rarity": 0},
 	"termos": {"name": "Termos z kawą", "slot": "gadget", "icon": "thermos", "req": "low", "fx": [["newdie", 1, 2]], "per_fight": 3, "rarity": 1},
-	"koktajl": {"name": "Koktajl", "slot": "gadget", "icon": "@bomb", "req": "any", "fx": [["aoe", 2, 10]], "consume": true, "rarity": 1},
-	"flara": {"name": "Flara", "slot": "gadget", "icon": "flare", "req": "any", "fx": [["aoe", 1, 6]], "per_fight": 2, "rarity": 1, "locked": true},
-	"gwizdek": {"name": "Gwizdek", "slot": "gadget", "icon": "@whistle", "req": "any", "fx": [["dogdie", 1, 0]], "per_fight": 3, "rarity": 2, "locked": true},
+	"koktajl": {"name": "Koktajl", "slot": "gadget", "icon": "@bomb", "req": "any", "fx": [["aoe", 2, 10]], "per_fight": 1, "rarity": 1},
+	"flara": {"name": "Flara", "slot": "gadget", "icon": "flare", "req": "any", "fx": [["aoe", 1, 6]], "per_fight": 2, "rarity": 1},
+	"gwizdek": {"name": "Gwizdek", "slot": "gadget", "icon": "@whistle", "req": "any", "fx": [["dogdie", 1, 0]], "per_fight": 3, "rarity": 2},
 	# amulety
 	"konserwa": {"name": "Konserwa", "slot": "amulet", "icon": "can", "req": "", "passive": {"after_heal": 5}, "rarity": 0},
 	"nakretka": {"name": "Nakrętka na sznurku", "slot": "amulet", "icon": "charm_2", "req": "", "passive": {"reroll": 1}, "rarity": 1},
 	"oselka": {"name": "Osełka", "slot": "amulet", "icon": "whetstone", "req": "", "passive": {"weapon": 4}, "rarity": 1},
 	"kiel": {"name": "Kieł sfory", "slot": "amulet", "icon": "charm_1", "req": "", "passive": {"dog": 4}, "rarity": 1},
 	"pieczec": {"name": "Pieczęć poczty", "slot": "amulet", "icon": "charm_0", "req": "", "passive": {"all": 3}, "rarity": 2},
-	"zdjecie": {"name": "Zdjęcie bez twarzy", "slot": "amulet", "icon": "charm_3", "req": "", "passive": {"six_aoe": 8}, "rarity": 2, "locked": true},
+	"zdjecie": {"name": "Zdjęcie bez twarzy", "slot": "amulet", "icon": "charm_3", "req": "", "passive": {"six_aoe": 8}, "rarity": 2},
 	# Burek: obroże
 	"obroza_skora": {"name": "Skórzana obroża", "slot": "collar", "icon": "collar_0", "req": "", "passive": {"dog": 1}, "rarity": 0},
 	"kolce": {"name": "Obroża z kolcami", "slot": "collar", "icon": "collar_1", "req": "", "passive": {"dog": 4}, "rarity": 1},
@@ -127,11 +127,11 @@ const DISTRICTS := [
 		"intro": "Pierwsza dzielnica. Na złomowisku rządzi ktoś, kto każe nazywać się Królem.",
 		"fights": [["rat", "rat"], ["dog"], ["looter"], ["dog", "rat"], ["looter", "rat"]],
 		"elites": [["chief"], ["looter", "dog"]], "boss": ["brute"]},
-	{"name": "Zalane Metro", "art": ["tunnel", "tunnel", "forest"], "hp": 1.25, "dmg": 1.15,
+	{"name": "Zalane Metro", "art": ["tunnel", "tunnel", "forest"], "hp": 1.3, "dmg": 1.2,
 		"intro": "Tunele. Woda po kolana i coś, co oddycha przez rurę.",
 		"fights": [["sniper", "rat"], ["rat", "rat", "rat"], ["dog", "dog"], ["looter", "rat"], ["sniper", "dog"]],
 		"elites": [["chief", "rat"], ["sniper", "looter"]], "boss": ["diver"]},
-	{"name": "Droga na Młyny", "art": ["forest", "bridge", "bridge"], "hp": 1.5, "dmg": 1.3,
+	{"name": "Droga na Młyny", "art": ["forest", "bridge", "bridge"], "hp": 1.7, "dmg": 1.5,
 		"intro": "Ostatni odcinek. Na moście czeka Poborca.",
 		"fights": [["looter", "sniper"], ["dog", "dog", "rat"], ["chief"], ["sniper", "sniper"], ["looter", "looter"]],
 		"elites": [["chief", "sniper"], ["brute"]], "boss": ["toll"]},
@@ -180,25 +180,92 @@ const EVENTS := {
 }
 
 ## Listy mentorki: odsłaniają się z kolejnymi kursami.
-const LETTERS := [
-	"Jeśli to czytasz, paczka jest już Twoja. Nie otwieraj jej. Nie dlatego, że nie wolno. Dlatego, że jeszcze nie wiesz, o co ją zapytać.",
-	"Król Złomu był kiedyś listonoszem. Przestał doręczać w dniu, w którym przeczytał cudzy list.",
-	"W metrze nie ma powietrza od dwudziestu lat. Cokolwiek tam chodzi w hełmie, nie oddycha.",
-	"Poborca pobiera opłatę nie dla siebie. Zapytaj, kto liczy jego żetony.",
-	"Paczka tyka, bo czeka. Cisza zaczęła się, gdy ktoś przestał czekać na odpowiedź.",
-	"Doręczyłeś. Adresatem byłeś Ty. Otwórz oczy, kurierze: Młyny to dopiero pierwszy przystanek.",
+## Rzadkości przedmiotów: nazwa, kolor, mnożnik działania.
+const TIERS := [
+	{"name": "Pospolity", "color": Color("8a8a78"), "mult": 1.0},
+	{"name": "Zwykły", "color": Color("b9b29a"), "mult": 1.15},
+	{"name": "Rzadki", "color": Color("6f9a4c"), "mult": 1.32},
+	{"name": "Epicki", "color": Color("8b6fa8"), "mult": 1.52},
+	{"name": "Legendarny", "color": Color("e0a23c"), "mult": 1.75},
+	{"name": "Mityczny", "color": Color("c4503c"), "mult": 2.0},
+	{"name": "Starożytny", "color": Color("4f9a94"), "mult": 2.3},
+	{"name": "Przeklęty", "color": Color("8c2f45"), "mult": 2.65},
+	{"name": "Widmowy", "color": Color("a9c8cc"), "mult": 3.05},
+	{"name": "Niebiański", "color": Color("f0dc8c"), "mult": 3.5},
+	{"name": "Kurierski", "color": Color("fff4d8"), "mult": 4.0},
 ]
 
-## Ulepszenia na poczcie, kupowane za znaczki zdobyte w kursach.
-const UNLOCKS := {
-	"hp": {"name": "Grubsza skóra", "text": "+12 maks. zdrowia na start", "cost": 25},
-	"tokens": {"name": "Zaskórniaki", "text": "Start z 35 żetonami", "cost": 20},
-	"rewolwer": {"name": "Rewolwer Hieronima", "text": "Rewolwer może wypaść jako łup", "cost": 30},
-	"flara": {"name": "Skrzynka flar", "text": "Flara może wypaść jako łup", "cost": 25},
-	"gwizdek": {"name": "Tresura", "text": "Gwizdek może wypaść jako łup", "cost": 35},
-	"zdjecie": {"name": "Stare zdjęcie", "text": "Zdjęcie bez twarzy może wypaść", "cost": 45},
+## Losowe premie: nazwa w statystykach i wartość dla Pospolitego.
+const AFFIXES := {"hp": 5.0, "turn_block": 0.8, "thorns": 1.0, "dog": 1.0, "after_heal": 1.5, "weapon": 0.8, "bleed_resist": 0.8}
+
+## Umiejętności: po awansie wybierasz jedną z trzech.
+const SKILLS := {
+	"skora": {"name": "Twarda skóra", "text": "+8 maks. zdrowia", "passive": {"hp": 8}, "max": 20, "icon": "guard"},
+	"reka": {"name": "Ciężka ręka", "text": "Broń mocniejsza o 1", "passive": {"weapon": 1}, "max": 15, "icon": "strike"},
+	"unik": {"name": "Unik", "text": "+1 osłony co turę", "passive": {"turn_block": 1}, "max": 15, "icon": "shadow"},
+	"tresura": {"name": "Tresura", "text": "Burek mocniejszy o 2", "passive": {"dog": 2}, "max": 12, "icon": "bite"},
+	"kolce": {"name": "Zadziorność", "text": "Oddajesz 1 obrażenie więcej", "passive": {"thorns": 1}, "max": 10, "icon": "fist"},
+	"zaradny": {"name": "Zaradność", "text": "+3 zdrowia po każdej walce", "passive": {"after_heal": 3}, "max": 10, "icon": "bandage"},
+	"instynkt": {"name": "Instynkt", "text": "Każda użyta 6 rani wszystkich o 3 więcej", "passive": {"six_aoe": 3}, "max": 8, "icon": "bomb"},
+	"szczescie": {"name": "Nos do łupów", "text": "Częściej lepsze rzeczy", "passive": {"luck": 1}, "max": 8, "icon": "whistle"},
+	"refleks": {"name": "Refleks", "text": "+1 przerzut na turę", "passive": {"reroll": 1}, "max": 2, "icon": "smash"},
 }
 
+## Budynki na poczcie, kupowane za znaczki.
+const BUILDINGS := {
+	"warsztat": {"name": "Warsztat", "text": "Sprzęt można ulepszać o 5 poziomów wyżej", "max": 5, "cost": 60},
+	"kuznia": {"name": "Kuźnia", "text": "Łączy rzeczy w 2 rzadkości wyższe", "max": 4, "cost": 90},
+	"buda": {"name": "Buda Burka", "text": "Burek mocniejszy o 2", "max": 10, "cost": 50},
+	"lazaret": {"name": "Lazaret", "text": "+10 maks. zdrowia", "max": 15, "cost": 45},
+	"magazyn": {"name": "Magazyn", "text": "+30 miejsc na sprzęt", "max": 4, "cost": 50},
+	"zwiad": {"name": "Zwiadowcy", "text": "Częściej lepsze rzeczy", "max": 5, "cost": 100},
+}
+
+const MAX_ZONE := 40
+
+## Listy mentorki: jeden za każdą pierwszą wygraną w nowej strefie.
+const LETTERS := [
+	"Jeśli to czytasz, paczka jest już Twoja. Nie otwieraj jej. Nie dlatego, że nie wolno. Dlatego, że jeszcze nie wiesz, o co ją zapytać.",
+	"Doszedłeś do Młynów i wróciłeś. Adres na paczce się zmienił. To normalne. Będzie się zmieniał.",
+	"Król Złomu był kiedyś listonoszem. Przestał doręczać w dniu, w którym przeczytał cudzy list.",
+	"Burek nie jest Twoim psem. Sam Cię wybrał. Zapytaj kiedyś, kogo wybrał przed Tobą.",
+	"W metrze nie ma powietrza od dwudziestu lat. Cokolwiek tam chodzi w hełmie, nie oddycha.",
+	"Nurek szuka torby, którą zgubił w dniu Ciszy. Nie pomagaj mu jej znaleźć.",
+	"Poborca pobiera opłatę nie dla siebie. Zapytaj, kto liczy jego żetony.",
+	"Liczby w radiu to nie szyfr. To godziny. Ktoś czyta, o której kto przestał czekać.",
+	"Hieronim wie więcej, niż mówi. Kiedy pyta o drogę, sprawdza, czy to nadal Ty.",
+	"Byłam w strefie dziesiątej. Mgła ma tam zapach mokrego papieru.",
+	"Paczka tyka, bo czeka. Cisza zaczęła się, gdy ktoś przestał czekać na odpowiedź.",
+	"Znalazłam swój własny stempel na liście sprzed Ciszy. Nie pamiętam, żebym go wysyłała.",
+	"Królów Złomu było już czterech. Każdy nosił tę samą torbę.",
+	"Jeśli usłyszysz za sobą kroki o pół sekundy za wcześnie, zwolnij. To Twoje.",
+	"Sprzęt, który znajdujesz, ktoś zostawił dla kuriera. Dla konkretnego. Dla Ciebie.",
+	"Za Młynami jest druga poczta. Wygląda jak nasza. Nie wchodź bez zaproszenia.",
+	"Nie ufaj listom bez daty. Ten ją ma. Spójrz na dół i policz lata.",
+	"Poborca kiedyś zapłacił za mnie. Wciąż mu jestem winna.",
+	"Strefa dwudziesta. Ptaki siedzą na drutach i żaden nie śpiewa.",
+	"Burek pamięta zapach nadawcy. Gdy go poczuje, przestanie warczeć.",
+	"Cisza nie jest brakiem dźwięku. Jest brakiem odpowiedzi.",
+	"Otworzyłam raz paczkę. Dlatego teraz Ty ją niesiesz.",
+	"Adresatem nie jest człowiek. Jest nim chwila, w której wszystko stanęło.",
+	"Jeżeli doszedłeś aż tutaj, umiesz już więcej niż ja. Nie zatrzymuj się.",
+	"Trzydzieści stref. Zostało dziesięć listów. Potem przestanę pisać, bo dogonisz mnie.",
+	"Widzę Twoje światło z drugiej strony rzeki.",
+	"Tu nikt się nie starzeje. To nie jest dobra wiadomość.",
+	"Zabierz Burka. Nie pozwól mu zostać, choćby chciał.",
+	"Twoja kurtka była moja. Łaty też.",
+	"Każde doręczenie cofa Ciszę o jeden oddech.",
+	"Słyszysz? Ktoś w radiu powiedział Twoje imię normalnym głosem.",
+	"Nie bój się mocniejszych. Oni też się boją, że to już koniec.",
+	"Przygotuj odpowiedź. Krótką. Będziesz miał jeden oddech.",
+	"Paczka przestała tykać u mnie dwa razy. Za trzecim nie ruszy.",
+	"Młyny się kręcą. Pierwszy raz od sześćdziesięciu lat.",
+	"Czekam przy drzwiach bez klamki.",
+	"Zostały cztery strefy. Zjedz coś ciepłego.",
+	"Jeśli zawrócisz, nie będę miała żalu.",
+	"Nie zawrócisz. Znam Cię. Sama Cię uczyłam.",
+	"Doręczone. Odpowiedź brzmiała: jestem. Cisza się skończyła. Teraz trzeba powiedzieć to wszystkim, a to już zupełnie nowy kurs.",
+]
 
 static func icon_path(name_: String) -> String:
 	if name_.begins_with("@"):

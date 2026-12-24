@@ -5,42 +5,54 @@ extends RefCounted
 const ROWS := 7
 
 var r := {}  # bieżący kurs ({} gdy go nie ma)
-var meta := {"stamps": 0, "unlocked": [], "letters": 0, "runs": 0, "wins": 0, "best": 0, "sound": true, "level": 0}
+var meta := {}  # wszystko, co zostaje na stałe: sprzęt, poziom, baza
 var rng := RandomNumberGenerator.new()
+
+var bag: Array:
+	get:
+		return meta.gear
 
 
 func _init() -> void:
 	rng.randomize()
+	meta = {"stamps": 0, "scrap": 0, "letters": 0, "runs": 0, "wins": 0, "sound": true, "zone_max": 1, "zone": 1,
+		"xp": 0, "level": 1, "skills": {}, "choices": 0, "offer": [], "buildings": {}, "gear": [], "uid": 1}
 
 
 func active() -> bool:
 	return not r.is_empty()
 
 
-func has_unlock(id: String) -> bool:
-	return id in meta.unlocked
-
-
-func buy_unlock(id: String) -> bool:
-	var cost: int = Data.UNLOCKS[id].cost
-	if has_unlock(id) or meta.stamps < cost:
-		return false
-	meta.stamps -= cost
-	meta.unlocked.append(id)
-	return true
+## Sprzęt startowy, gdy go jeszcze nie ma.
+func outfit() -> void:
+	if not meta.gear.is_empty():
+		return
+	for id in ["lom", "kurtka", "czapka", "bojowki", "glany", "proca", "obroza_skora", "paczka", "bandaz"]:
+		add_item(id)
 
 
 func start(contract: String) -> void:
-	var max_hp := 68 + (12 if has_unlock("hp") else 0)
-	r = {"contract": contract, "district": 0, "row": 0, "col": 0, "map": [], "hp": max_hp, "max_hp": max_hp,
-		"base_hp": max_hp, "tokens": 35 if has_unlock("tokens") else 10, "bag": [], "uid": 1, "talismans": [],
-		"cargo_hp": 3, "ticks": 0, "sealed": true, "pending": {"kind": "map"}, "nodes": 0, "bosses": 0,
-		"events": [], "boon_block": 0, "curse_str": 0, "note": "", "fight": {}}
-	for id in ["lom", "kurtka", "czapka", "bojowki", "glany", "proca", "obroza_skora", "paczka", "bandaz"]:
-		add_item(id)
+	outfit()
+	r = {"contract": contract, "zone": meta.zone, "district": 0, "row": 0, "col": 0, "map": [], "hp": 1, "max_hp": 1,
+		"tokens": 10, "talismans": [], "cargo_hp": 3, "ticks": 0, "sealed": true, "pending": {"kind": "map"}, "nodes": 0,
+		"bosses": 0, "events": [], "boon_block": 0, "curse_str": 0, "note": "", "fight": {}, "found": 0, "xp": 0}
+	recalc()
 	r.hp = r.max_hp
 	meta.runs += 1
 	make_map()
+
+
+func zone() -> int:
+	return int(r.zone) if active() and r.has("zone") else int(meta.zone)
+
+
+## O ile silniejsi są wrogowie w wybranej strefie.
+func zone_hp() -> float:
+	return pow(1.087, zone() - 1)
+
+
+func zone_dmg() -> float:
+	return pow(1.069, zone() - 1)
 
 
 # ---------- ekwipunek ----------
@@ -49,8 +61,12 @@ func def(item: Dictionary) -> Dictionary:
 	return Data.ITEMS[item.id]
 
 
+func tier(item: Dictionary) -> Dictionary:
+	return Data.TIERS[int(item.q)]
+
+
 func item_by_uid(uid: int) -> Dictionary:
-	for item in r.bag:
+	for item in bag:
 		if item.uid == uid:
 			return item
 	return {}
@@ -58,30 +74,60 @@ func item_by_uid(uid: int) -> Dictionary:
 
 ## Przedmiot założony w danym miejscu ({} gdy puste).
 func worn(slot: String) -> Dictionary:
-	for item in r.bag:
+	for item in bag:
 		if item.on and def(item).slot == slot:
 			return item
 	return {}
 
 
 func worn_items() -> Array:
-	return r.bag.filter(func(i): return i.on)
+	return bag.filter(func(i): return i.on)
 
 
-## Rzeczy w torbie pasujące do miejsca.
 func spare(slot: String) -> Array:
-	return r.bag.filter(func(i): return not i.on and def(i).slot == slot)
+	return bag.filter(func(i): return not i.on and def(i).slot == slot)
+
+
+func stash_limit() -> int:
+	return 90 + building("magazyn") * 30
+
+
+## Tworzy przedmiot o danej rzadkości z losowymi premiami (nie dodaje do torby).
+func make_item(id: String, q := 0) -> Dictionary:
+	q = clampi(q, 0, Data.TIERS.size() - 1)
+	var aff := {}
+	var keys: Array = Data.AFFIXES.keys()
+	for i in mini(4, (q + 1) / 2):
+		var key: String = keys[rng.randi() % keys.size()]
+		keys.erase(key)
+		aff[key] = maxi(1, roundi(Data.AFFIXES[key] * (1.0 + q * 0.45) * rng.randf_range(0.8, 1.2)))
+	return {"id": id, "q": q, "up": 0, "uid": 0, "on": false, "aff": aff}
 
 
 ## Nowa rzecz trafia do torby; do pustego miejsca zakłada się sama.
-func add_item(id: String) -> int:
-	var item := {"id": id, "up": 0, "uid": r.uid, "on": false}
-	r.uid += 1
-	var empty := worn(Data.ITEMS[id].slot).is_empty()
-	r.bag.append(item)
+func keep(item: Dictionary) -> int:
+	item.uid = meta.uid
+	meta.uid += 1
+	var empty := worn(def(item).slot).is_empty()
+	bag.append(item)
 	if empty:
 		equip(item.uid)
+	_trim(item.uid)
 	return item.uid
+
+
+func add_item(id: String, q := 0) -> int:
+	return keep(make_item(id, q))
+
+
+## Pełny magazyn: najsłabsza zapasowa rzecz sama idzie na złom.
+func _trim(protect: int) -> void:
+	while bag.size() > stash_limit():
+		var rest: Array = bag.filter(func(i): return not i.on and i.uid != protect)
+		if rest.is_empty():
+			return
+		rest.sort_custom(func(a, b): return score(a) < score(b))
+		salvage(rest[0].uid)
 
 
 func equip(uid: int) -> bool:
@@ -96,54 +142,218 @@ func equip(uid: int) -> bool:
 	return true
 
 
+func base_hp() -> int:
+	return 68 + (int(meta.level) - 1) * 2 + building("lazaret") * 10 + (18 if r.has("talismans") and has_talisman("mleko") else 0) + int(r.get("bonus_hp", 0))
+
+
 ## Maksymalne zdrowie zależy od tego, co masz na sobie. Zmiana stroju nie leczy za darmo.
 func recalc() -> void:
-	var total: int = r.base_hp + passive("hp")
+	if not r.has("max_hp"):
+		return
+	var total: int = base_hp() + passive("hp")
 	var change: int = total - r.max_hp
 	r.max_hp = total
 	r.hp = clampi(r.hp + change, mini(1, r.hp), total)
 
 
-func remove_item(uid: int) -> void:
-	var item := item_by_uid(uid)
-	if item.is_empty():
-		return
-	r.bag.erase(item)
-	if item.on:
-		var rest := spare(def(item).slot)
-		if not rest.is_empty():
-			rest.sort_custom(func(a, b): return score(a) > score(b))
-			equip(rest[0].uid)
-		recalc()
+func salvage_value(item: Dictionary) -> int:
+	return (int(item.q) + 1) * (int(item.q) + 1) + int(item.up) * 2
 
 
-func sell_value(item: Dictionary) -> int:
-	return int(Data.PRICES[def(item).rarity] / 2.0)
-
-
-func sell(uid: int) -> bool:
+## Rozbiera zapasową rzecz na złom.
+func salvage(uid: int) -> bool:
 	var item := item_by_uid(uid)
 	if item.is_empty() or item.on or def(item).get("cargo", false):
 		return false
-	r.tokens += sell_value(item)
-	r.bag.erase(item)
+	meta.scrap += salvage_value(item)
+	bag.erase(item)
 	return true
 
 
-## Premia do działania przedmiotu: ulepszenia i założony amulet.
+## Rozbiera wszystko, co jest wyraźnie słabsze od noszonej rzeczy. Zwraca liczbę.
+func salvage_worse() -> int:
+	var count := 0
+	for item in bag.duplicate():
+		var current := worn(def(item).slot)
+		if not item.on and not current.is_empty() and int(item.q) <= int(current.q) and score(item) < score(current):
+			count += 1 if salvage(item.uid) else 0
+	return count
+
+
+func up_cap() -> int:
+	return 5 + building("warsztat") * 5
+
+
+func can_upgrade(item: Dictionary) -> bool:
+	return not item.is_empty() and not def(item).get("cargo", false) and int(item.up) < up_cap()
+
+
+func upgrade_cost(item: Dictionary) -> int:
+	return (int(item.up) + 1) * (int(item.q) + 2) * 2
+
+
+## Ulepszenie za złom (na poczcie i w ekwipunku).
+func improve(uid: int) -> bool:
+	var item := item_by_uid(uid)
+	if not can_upgrade(item) or meta.scrap < upgrade_cost(item):
+		return false
+	meta.scrap -= upgrade_cost(item)
+	item.up += 1
+	recalc()
+	return true
+
+
+## Darmowe ulepszenie (obóz, zdarzenie, paczka).
+func upgrade(uid: int) -> bool:
+	var item := item_by_uid(uid)
+	if not can_upgrade(item):
+		return false
+	item.up += 1
+	recalc()
+	return true
+
+
+func forge_cap() -> int:
+	return mini(Data.TIERS.size() - 1, 2 + building("kuznia") * 2)
+
+
+## Grupy po 3 rzeczy tego samego miejsca i rzadkości, które kuźnia może połączyć.
+func forge_groups() -> Array:
+	var groups := {}
+	for item in bag:
+		if item.on or def(item).get("cargo", false) or int(item.q) >= forge_cap():
+			continue
+		var key := "%s|%02d" % [def(item).slot, int(item.q)]
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(item)
+	var out: Array = []
+	var keys: Array = groups.keys()
+	keys.sort()
+	for key in keys:
+		if groups[key].size() >= 3:
+			var list: Array = groups[key]
+			list.sort_custom(func(a, b): return score(a) > score(b))
+			out.append({"slot": def(list[0]).slot, "q": int(list[0].q), "count": list.size(), "items": list.slice(0, 3)})
+	return out
+
+
+## Koszt łączenia w złomie rośnie z rzadkością.
+func forge_cost(q: int) -> int:
+	return 4 * (q + 1) * (q + 1)
+
+
+## Trzy słabsze w jedną lepszą. Zwraca uid nowej rzeczy albo -1.
+func forge(slot: String, q: int) -> int:
+	for group in forge_groups():
+		if group.slot == slot and group.q == q and meta.scrap >= forge_cost(q):
+			meta.scrap -= forge_cost(q)
+			var base: Dictionary = group.items[0]
+			var up := 0
+			for item in group.items:
+				up = maxi(up, int(item.up))
+				bag.erase(item)
+			var made := make_item(base.id, q + 1)
+			made.up = up
+			return keep(made)
+	return -1
+
+
+func building(id: String) -> int:
+	return int(meta.buildings.get(id, 0))
+
+
+func building_cost(id: String) -> int:
+	return int(Data.BUILDINGS[id].cost * pow(1.6, building(id)))
+
+
+func build(id: String) -> bool:
+	if building(id) >= Data.BUILDINGS[id].max or meta.stamps < building_cost(id):
+		return false
+	meta.stamps -= building_cost(id)
+	meta.buildings[id] = building(id) + 1
+	recalc()
+	return true
+
+
+func xp_needed() -> int:
+	return 60 + int(meta.level) * 60
+
+
+func gain_xp(amount: int) -> void:
+	meta.xp += amount
+	while meta.xp >= xp_needed() and meta.level < 100:
+		meta.xp -= xp_needed()
+		meta.level += 1
+		meta.choices += 1
+	recalc()
+
+
+## Trzy umiejętności do wyboru (stałe, dopóki nie wybierzesz).
+func skill_offer() -> Array:
+	if meta.choices <= 0:
+		return []
+	if meta.offer.is_empty():
+		var pool: Array = Data.SKILLS.keys().filter(func(id): return int(meta.skills.get(id, 0)) < Data.SKILLS[id].max)
+		while meta.offer.size() < 3 and not pool.is_empty():
+			var id: String = pool[rng.randi() % pool.size()]
+			pool.erase(id)
+			meta.offer.append(id)
+	return meta.offer
+
+
+func learn(id: String) -> bool:
+	if not id in meta.offer:
+		return false
+	meta.skills[id] = int(meta.skills.get(id, 0)) + 1
+	meta.choices -= 1
+	meta.offer = []
+	recalc()
+	return true
+
+
+## Suma premii: założony sprzęt, umiejętności i baza.
+func passive(key: String) -> int:
+	var total := 0
+	for item in bag:
+		if item.on:
+			total += item_passive(item, key)
+	for id in meta.skills:
+		total += int(Data.SKILLS[id].passive.get(key, 0)) * int(meta.skills[id])
+	if key == "dog":
+		total += building("buda") * 2
+	if key == "luck":
+		total += building("zwiad") * 2
+	return total
+
+
+func power(item: Dictionary) -> float:
+	return Data.TIERS[int(item.q)].mult * (1.0 + int(item.up) * 0.05)
+
+
+## Premia jednego przedmiotu z uwzględnieniem rzadkości i poziomu.
+func item_passive(item: Dictionary, key: String) -> int:
+	var total := int(item.get("aff", {}).get(key, 0))
+	var base := int(def(item).get("passive", {}).get(key, 0))
+	if base > 0:
+		if key in ["reroll", "dog_safe"]:
+			total += base
+		else:
+			total += roundi(base * (1.0 + int(item.q) * 0.3) * (1.0 + int(item.up) * 0.05))
+	return total
+
+
+## Stała premia do działania (amulet, umiejętności).
 func bonus(item: Dictionary) -> int:
-	var total: int = int(item.up) * 3 + passive("all")
+	var total := passive("all")
 	if "weapon" in def(item).get("tags", []):
 		total += passive("weapon")
 	return total
 
 
-func passive(key: String) -> int:
-	var total := 0
-	for item in r.bag:
-		if item.on:
-			total += int(def(item).get("passive", {}).get(key, 0))
-	return total
+const STAT_NAMES := {"hp": "Zdrowie", "turn_block": "Osłona co turę", "thorns": "Kolce", "bleed_resist": "Odporność na krew",
+	"reroll": "Przerzuty", "dog": "Siła Burka", "after_heal": "Leczenie po walce", "weapon": "Premia do broni",
+	"all": "Premia do wszystkiego", "six_aoe": "Szóstka rani wszystkich", "dog_safe": "Burka nie da się odpędzić"}
 
 
 ## Statystyki do pokazania i porównania: nazwa -> liczba.
@@ -158,23 +368,22 @@ func stats(item: Dictionary) -> Dictionary:
 		var sum := 0.0
 		for v in values:
 			sum += v * effect[1] + effect[2]
-		var extra: int = 0 if effect[0] == "thorns" else bonus(item)
-		out[names[effect[0]]] = int(out.get(names[effect[0]], 0)) + roundi(sum / values.size()) + extra
-	var labels := {"hp": "Zdrowie", "turn_block": "Osłona co turę", "thorns": "Kolce", "bleed_resist": "Odporność na krew",
-		"reroll": "Przerzuty", "dog": "Siła Burka", "after_heal": "Leczenie po walce", "weapon": "Premia do broni",
-		"all": "Premia do wszystkiego", "six_aoe": "Szóstka rani wszystkich", "dog_safe": "Burka nie da się odpędzić"}
-	for key in d.get("passive", {}):
-		out[labels[key]] = int(out.get(labels[key], 0)) + int(d.passive[key])
+		var value := roundi(sum / values.size() * power(item)) + (0 if effect[0] == "thorns" else bonus(item))
+		out[names[effect[0]]] = int(out.get(names[effect[0]], 0)) + value
+	for key in STAT_NAMES:
+		var v := item_passive(item, key)
+		if v > 0:
+			out[STAT_NAMES[key]] = int(out.get(STAT_NAMES[key], 0)) + v
 	return out
 
 
 ## Zgrubna wartość przedmiotu, do podpowiedzi „lepszy/gorszy”.
 func score(item: Dictionary) -> float:
-	var weights := {"Atak": 2.0, "Atak w tłum": 2.5, "Osłona": 1.4, "Leczenie": 1.2, "Krwawienie": 1.5, "Kolce": 1.5,
-		"Zdrowie": 0.8, "Osłona co turę": 2.5, "Odporność na krew": 1.0, "Przerzuty": 7.0, "Siła Burka": 2.0,
-		"Leczenie po walce": 1.0, "Premia do broni": 2.5, "Premia do wszystkiego": 4.0, "Szóstka rani wszystkich": 1.2,
-		"Burka nie da się odpędzić": 5.0}
-	var total: float = def(item).rarity * 3.0 + int(item.up)
+	var weights := {"Atak": 2.0, "Atak w tłum": 2.0, "Osłona": 1.4, "Leczenie": 1.0, "Krwawienie": 1.5, "Kolce": 1.2,
+		"Zdrowie": 0.6, "Osłona co turę": 2.5, "Odporność na krew": 0.8, "Przerzuty": 12.0, "Siła Burka": 2.0,
+		"Leczenie po walce": 0.8, "Premia do broni": 3.0, "Premia do wszystkiego": 4.0, "Szóstka rani wszystkich": 1.2,
+		"Burka nie da się odpędzić": 6.0}
+	var total: float = int(item.q) * 4.0 + int(item.up)
 	var own := stats(item)
 	for key in own:
 		total += own[key] * weights.get(key, 1.0)
@@ -192,58 +401,39 @@ func has_talisman(id: String) -> bool:
 
 func add_talisman(id: String) -> void:
 	r.talismans.append(id)
-	if id == "mleko":
-		r.base_hp += 18
-		recalc()
-
-
-func upgrade(uid: int) -> bool:
-	var item := item_by_uid(uid)
-	if item.is_empty() or not can_upgrade(item):
-		return false
-	item.up += 1
-	return true
-
-
-func can_upgrade(item: Dictionary) -> bool:
-	var d: Dictionary = def(item)
-	if d.get("req", "") == "" or d.get("cargo", false) or int(item.up) >= 2:
-		return false
-	return d.fx.any(func(f): return f[0] in ["dmg", "aoe", "block", "heal", "bleed"])
+	recalc()
 
 
 # ---------- losowanie łupów ----------
 
-func item_pool(min_rarity := 0) -> Array:
-	var pool: Array = []
-	for id in Data.ITEMS:
-		var d: Dictionary = Data.ITEMS[id]
-		if d.get("pool", true) == false or d.get("cargo", false):
-			continue
-		if d.get("locked", false) and not has_unlock(id):
-			continue
-		if d.rarity >= min_rarity:
-			pool.append(id)
-	return pool
+func item_pool() -> Array:
+	return Data.ITEMS.keys().filter(func(id): return Data.ITEMS[id].get("pool", true) and not Data.ITEMS[id].get("cargo", false))
 
 
-func pick_items(count: int, min_rarity := 0) -> Array:
-	var pool := item_pool(min_rarity)
+## Rzadkość łupu zależy od strefy, szczęścia i tego, skąd pochodzi.
+func roll_tier(boost := 0) -> int:
+	var q := int((zone() - 1) / 6.5) + boost
+	var luck := 1.0 + passive("luck") * 0.06
+	var roll := rng.randf()
+	if roll < 0.01 * luck:
+		q += 3
+	elif roll < 0.06 * luck:
+		q += 2
+	elif roll < 0.28 * luck:
+		q += 1
+	elif roll > 0.72:
+		q -= 1
+	return clampi(q, 0, Data.TIERS.size() - 1)
+
+
+## Propozycje łupu: gotowe przedmioty, jeszcze nie w torbie.
+func pick_items(count: int, boost := 0) -> Array:
+	var pool := item_pool()
 	var picked: Array = []
 	while picked.size() < count and not pool.is_empty():
-		# rzadsze rzeczy częściej w dalszych dzielnicach
-		var want := 0
-		var roll := rng.randf()
-		if roll < 0.10 + r.district * 0.10:
-			want = 2
-		elif roll < 0.50 + r.district * 0.10:
-			want = 1
-		var options: Array = pool.filter(func(id): return Data.ITEMS[id].rarity == want)
-		if options.is_empty():
-			options = pool
-		var id: String = options[rng.randi() % options.size()]
+		var id: String = pool[rng.randi() % pool.size()]
 		pool.erase(id)
-		picked.append(id)
+		picked.append(make_item(id, roll_tier(boost)))
 	return picked
 
 
@@ -388,10 +578,13 @@ func start_fight(kinds: Array, type: String) -> void:
 
 ## Wywoływane po wygranej. Ustawia ekran nagrody.
 func win_fight(type: String, enemy_hp: int) -> void:
-	var tokens := 6 + int(enemy_hp / 8.0)
+	var tokens := 6 + int(enemy_hp / 8.0 / zone_hp())
 	if type != "fight":
 		tokens += 12
 	r.tokens += tokens
+	var xp := int(12 * (1.0 + zone() * 0.12)) * (1 if type == "fight" else (2 if type == "elite" else 4))
+	r.xp += xp
+	gain_xp(xp)
 	r.hp = mini(r.max_hp, r.hp + passive("after_heal"))
 	r.fight = {}
 	var talismans: Array = []
@@ -401,12 +594,20 @@ func win_fight(type: String, enemy_hp: int) -> void:
 		talismans = pick_talismans(3)
 		r.bosses += 1
 		r.hp = mini(r.max_hp, r.hp + int(r.max_hp * 0.5))
-		meta.letters = maxi(meta.letters, mini(Data.LETTERS.size() - 1, r.bosses + 1))
 	var title: String = "Łup z walki"
 	if type == "boss":
 		title = "Boss pokonany!"
-	r.pending = {"kind": "reward", "items": pick_items(3, 1 if type != "fight" else 0), "talismans": talismans,
-		"tokens": tokens, "title": title, "boss": type == "boss"}
+	var boost := 0 if type == "fight" else (1 if type == "boss" else 0)
+	r.pending = {"kind": "reward", "items": pick_items(3, boost), "talismans": talismans,
+		"tokens": tokens, "xp": xp, "title": title, "boss": type == "boss"}
+
+
+## Bierze jedną z propozycji łupu.
+func take(index: int) -> int:
+	var item: Dictionary = r.pending.items[index]
+	r.pending.items = []
+	r.found += 1
+	return keep(item)
 
 
 ## Zamyka ekran nagrody; po bossie przechodzi dalej.
@@ -419,7 +620,7 @@ func leave_reward() -> void:
 		finish(true)
 		return
 	r.district += 1
-	r.base_hp += 6
+	r.bonus_hp = int(r.get("bonus_hp", 0)) + 6
 	recalc()
 	r.hp = mini(r.max_hp, r.hp + 6)
 	r.note = "Noc w bezpiecznym miejscu: +6 maks. zdrowia."
@@ -430,21 +631,28 @@ func damage_cargo(amount: int) -> void:
 	r.cargo_hp = clampi(r.cargo_hp + amount, 0, 3)
 
 
-## Koniec kursu: znaczki, listy i podsumowanie.
+## Koniec kursu: znaczki, listy, nowa strefa i podsumowanie. Sprzęt i poziom zostają.
 func finish(won: bool) -> void:
+	var z := zone()
 	var pay := 0
+	var letter := -1
+	var unlocked := false
 	if won:
 		pay = int(Data.CONTRACTS[r.contract].pay * r.cargo_hp / 3.0)
 		meta.wins += 1
-		meta.level = mini(5, meta.level + 1)
-		meta.letters = Data.LETTERS.size()
-	var stamps: int = r.nodes + r.bosses * 10 + pay
+		if z >= meta.zone_max and meta.letters < Data.LETTERS.size():
+			letter = meta.letters
+			meta.letters += 1
+		if z >= meta.zone_max and z < Data.MAX_ZONE:
+			meta.zone_max = z + 1
+			meta.zone = meta.zone_max
+			unlocked = true
+	var stamps := int((r.nodes + r.bosses * 10 + pay) * (1.0 + (z - 1) * 0.08))
 	meta.stamps += stamps
-	meta.letters = maxi(meta.letters, 1)
-	var progress: int = r.district * (ROWS - 1) + r.row
-	meta.best = maxi(meta.best, progress)
-	r = {"pending": {"kind": "end", "won": won, "stamps": stamps, "pay": pay, "sealed": r.sealed,
-		"district": r.district, "cargo_hp": r.cargo_hp}}
+	var scrap: int = r.nodes + r.bosses * 5 + z
+	meta.scrap += scrap
+	r = {"pending": {"kind": "end", "won": won, "stamps": stamps, "scrap": scrap, "pay": pay, "sealed": r.sealed,
+		"district": r.district, "cargo_hp": r.cargo_hp, "zone": z, "letter": letter, "unlocked": unlocked, "found": r.found}}
 
 
 # ---------- zdarzenia, obóz, handlarz ----------
@@ -473,7 +681,7 @@ func choose(index: int) -> String:
 			"hp":
 				r.hp = clampi(r.hp + effect[1], 1, r.max_hp)
 			"maxhp":
-				r.base_hp += effect[1]
+				r.bonus_hp = int(r.get("bonus_hp", 0)) + effect[1]
 				recalc()
 			"tokens":
 				r.tokens = maxi(0, r.tokens + effect[1])
@@ -519,10 +727,11 @@ func choose(index: int) -> String:
 	return "\n".join(lines)
 
 
-func give_item(min_rarity: int) -> String:
-	var id: String = pick_items(1, min_rarity)[0]
-	add_item(id)
-	return "Do torby: %s." % Data.ITEMS[id].name
+func give_item(boost: int) -> String:
+	var item: Dictionary = pick_items(1, boost - 1)[0]
+	keep(item)
+	r.found += 1
+	return "Do torby: %s (%s)." % [def(item).name, tier(item).name.to_lower()]
 
 
 func camp_heal() -> int:
@@ -541,14 +750,18 @@ func camp_upgrade(uid: int) -> bool:
 	return true
 
 
+func price(item: Dictionary) -> int:
+	return int(Data.PRICES[def(item).rarity] * (1.0 + int(item.q) * 0.2))
+
+
 func buy_item(index: int) -> bool:
-	var id: String = r.pending.items[index]
-	var price: int = Data.PRICES[Data.ITEMS[id].rarity]
-	if r.tokens < price:
+	var item: Dictionary = r.pending.items[index]
+	if r.tokens < price(item):
 		return false
-	add_item(id)
-	r.tokens -= price
+	r.tokens -= price(item)
 	r.pending.items.remove_at(index)
+	r.found += 1
+	keep(item)
 	return true
 
 
@@ -588,10 +801,13 @@ func load_from(path: String) -> void:
 	var data = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not data is Dictionary:
 		return
-	r = _whole(data.get("run", {}))
-	if r.has("bag_w"):
-		r = {}  # kurs ze starego plecaka w kratkę nie pasuje do slotów
-	meta.merge(_whole(data.get("meta", {})), true)
+	var old: Dictionary = _whole(data.get("meta", {}))
+	if old.has("gear"):
+		meta.merge(old, true)
+		r = _whole(data.get("run", {}))
+	else:  # zapis sprzed stałego sprzętu: przechodzą tylko znaczki
+		meta.stamps = int(old.get("stamps", 0))
+		meta.sound = old.get("sound", true)
 
 
 ## JSON zamienia liczby całkowite na ułamkowe; przywracamy int.

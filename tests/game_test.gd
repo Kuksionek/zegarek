@@ -19,7 +19,7 @@ func _rules() -> void:
 	var run := Run.new()
 	run.rng.seed = 3
 	run.start("leki")
-	check(run.r.bag.size() == 9 and run.worn_items().size() == 8 and not run.worn("package").is_empty(), "startowy strój, paczka i zapas w torbie")
+	check(run.bag.size() == 9 and run.worn_items().size() == 8 and not run.worn("package").is_empty(), "startowy strój, paczka i zapas w torbie")
 	check(run.r.max_hp == 78 and run.r.hp == 78, "zdrowie liczy się ze stroju")
 	var bandage: Dictionary = run.spare("gadget")[0]
 	var sling: int = run.worn("gadget").uid
@@ -34,7 +34,9 @@ func _rules() -> void:
 	run.equip(padded)
 	check(run.r.hp <= 40, "przebieranie nie leczy za darmo")
 	run.r.hp = run.r.max_hp
-	check(not run.sell(padded), "nie można sprzedać założonej rzeczy")
+	check(not run.salvage(padded), "nie można rozebrać założonej rzeczy")
+	check(Data.TIERS.size() == 11 and run.make_item("lom", 10).aff.size() == 4 and run.make_item("lom", 0).aff.is_empty(), "11 rzadkości, wyższe mają premie")
+	check(run.stats(run.make_item("siekiera", 5)).Atak > run.stats(run.make_item("siekiera", 0)).Atak * 1.8, "rzadkość wzmacnia broń")
 	check(run.r.map.size() == Run.ROWS and run.r.map[Run.ROWS - 1][0].type == "boss", "mapa kończy się bossem")
 	for row in range(1, Run.ROWS):
 		for c in run.r.map[row].size():
@@ -61,7 +63,7 @@ func _rules() -> void:
 	run.save(path)
 	var loaded := Run.new()
 	loaded.load_from(path)
-	check(loaded.r.pending.kind == "fight" and loaded.r.fight.dice.size() == 3 and loaded.r.bag.size() == 10
+	check(loaded.r.pending.kind == "fight" and loaded.r.fight.dice.size() == 3 and loaded.bag.size() == run.bag.size()
 		and loaded.r.hp == run.r.hp, "zapis w środku walki")
 
 	var wins := 0
@@ -72,7 +74,22 @@ func _rules() -> void:
 		if Bot.play(bot_run, ["leki", "listy", "czarna"][i % 3], log_):
 			wins += 1
 	print("automat wygrał %d z 60 kursów" % wins)
-	check(wins > 15 and wins < 52, "gra nie jest ani za łatwa, ani niemożliwa")
+	check(wins > 12 and wins < 52, "pierwsza strefa nie jest ani za łatwa, ani niemożliwa")
+
+	var forge := Run.new()
+	forge.rng.seed = 5
+	forge.outfit()
+	for i in 3:
+		forge.add_item("kask", 1)
+	forge.add_item("maska", 1)
+	forge.meta.scrap = 100
+	var made := forge.forge("hat", 1)
+	check(made >= 0 and int(forge.item_by_uid(made).q) == 2, "kuźnia: trzy w jedną lepszą")
+	forge.gain_xp(500)
+	check(forge.meta.level > 1 and forge.skill_offer().size() == 3 and forge.learn(forge.meta.offer[0]), "awans i wybór umiejętności")
+	forge.meta.zone_max = 20
+	forge.meta.zone = 20
+	check(forge.zone_hp() > 4.0 and forge.roll_tier() >= 2, "dalsze strefy: mocniejsi wrogowie, lepsze łupy")
 
 
 func _run() -> void:
@@ -124,7 +141,7 @@ func _run() -> void:
 				if not data.talismans.is_empty():
 					await _tap("talisman_" + data.talismans[0])
 				elif not data.items.is_empty():
-					await _tap("take_" + data.items[0])
+					await _tap("take0")
 					if main.overlay != null:
 						await _tap("yes")
 				else:
@@ -145,10 +162,37 @@ func _run() -> void:
 				break
 	check(main.screen == "end" and main.run.r.pending.won, "dotyk: cały kurs do doręczenia (%s)" % ", ".join(seen.keys()))
 	await _tap("hub")
-	check(main.screen == "hub" and main.run.meta.stamps > 20 and main.run.meta.wins == 1, "znaczki po kursie")
-	await _tap("unlocks")
-	await _tap("unlock_tokens")
-	check(main.run.has_unlock("tokens"), "dotyk: zakup ulepszenia")
+	check(main.screen == "hub" and main.run.meta.stamps > 20 and main.run.meta.wins == 1 and main.run.meta.zone_max == 2
+		and main.run.meta.letters == 1, "nagrody po kursie: znaczki, strefa 2, list")
+	main.run.meta.stamps = 500
+	await _tap("base")
+	await _tap("build_lazaret")
+	check(main.run.building("lazaret") == 1, "dotyk: rozbudowa poczty")
+	await _tap("back")
+	for i in 3:
+		main.run.add_item("skorzane", 0)
+	main.run.meta.scrap = 100
+	await _tap("forge")
+	await _tap("forge_pants_0")
+	await _tap("no")
+	check(main.run.bag.any(func(i): return Data.ITEMS[i.id].slot == "pants" and int(i.q) == 1), "dotyk: kuźnia")
+	await _tap("back")
+	main.run.gain_xp(400)
+	main.show_hub()
+	await _tap("skills_new")
+	var learned: String = main.run.meta.offer[0]
+	await _tap("skill_" + learned)
+	check(main.run.meta.skills.get(learned, 0) >= 1, "dotyk: umiejętność")
+	await _tap("back")
+	await _tap("gear")
+	await _tap("slot_pants")
+	await _tap("up_worn")
+	await _tap("close")
+	await _tap("done")
+	check(main.screen == "hub", "dotyk: ekwipunek z poczty")
+	await _tap("new_run")
+	await _tap("zone_less")
+	check(main.run.meta.zone == 1, "dotyk: wybór strefy")
 	await _tap("back")
 	await _tap("letters")
 	await _tap("back")

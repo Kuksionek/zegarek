@@ -5,6 +5,7 @@ Mroczny roguelite RPG 2D na Androida (Godot 4.4). Postapokaliptyczny kurier, pie
 ## Jak się gra
 - Kurs to trzy dzielnice po rozgałęzionej mapie: walki, elity, zdarzenia, obozy, handlarze, bossowie.
 - Walka na kościach: kładziesz kości na tym, co masz założone, Burek ma własną kość.
+- Długa gra: 40 stref, 11 rzadkości sprzętu, poziomy i umiejętności, kuźnia, rozbudowa poczty, 40 listów.
 - Ekwipunek: czapka, bluza, spodnie, buty, broń, amulet, gadżet oraz obroża i kamizelka Burka, z porównaniem statystyk.
 - Po kursie zostają znaczki (ulepszenia) i listy mentorki.
 
