@@ -33,11 +33,10 @@ jobs:
           mv "$RUNNER_TEMP"/tpz/templates/* "$DIR/"
           rm godot.zip templates.tpz
 
-      - name: Test przejścia misji
+      - name: Testy gry
         run: |
           godot --headless --import
-          godot --headless -s tests/touch.gd
-          godot --headless -s tests/playthrough.gd
+          godot --headless -s tests/game_test.gd
 
       # Ten sam klucz między buildami, żeby nowy APK dało się zainstalować na starym
       - uses: actions/cache@v4
